@@ -1,0 +1,199 @@
+import { Sea } from '../src/sim/sea';
+import { FRAMES } from '../src/view/decor';
+import { readFileSync } from 'node:fs';
+import { expect, test } from 'vitest';
+import { Sim } from '../src/sim/sim';
+import { SEGMENTS, spike, SPIKES } from '../src/sim/beast';
+import { Ground, objectId, OBJECTS } from '../src/sim/tiles';
+import { CHUNK, LAND, TILE, World } from '../src/sim/world';
+import { decorate, route } from '../src/view/decor';
+import { ART } from '../src/view/land';
+
+// The first prototype's own terrain code, run as it was written
+const html = readFileSync(new URL('./prototype.html', import.meta.url), 'utf8');
+const terrain = html.slice(html.indexOf('function hash('), html.indexOf('function start('));
+const original = (seed: number) => new Function('seed',
+  `const T = 8, LAND = 0.645; let cache = new Map(); ${terrain} return { hash, elevation };`)(seed);
+
+const tune = { speed: 72, glide: 4 };
+const wander = (i: number) => { const a = Math.sin(i / 97) * 4 + i / 600; return { x: Math.cos(a), y: Math.sin(a) }; };
+
+test('islands are exactly the prototype\'s, even a million blocks out', () => {
+  for (const seed of [1219, 7, 999999]) {
+    const a = original(seed), b = new World(seed);
+    for (const far of [0, -1_000_000, 1_000_000])
+      for (let y = -60; y < 60; y++) for (let x = -60; x < 60; x++)
+        if ((a.elevation(far + x, y - far) > LAND) !== (b.ground(far + x, y - far) >= Ground.Sand)) throw new Error(`${seed} ${far + x},${y - far}`);
+  }
+});
+
+test('same seed and steering give the same game', () => {
+  const a = new Sim(42), b = new Sim(42);
+  for (let i = 0; i < 20000; i++) { a.step(wander(i), tune); b.step(wander(i), tune); }
+  expect(a.boat).toEqual(b.boat);
+  expect(a.beast).toEqual(b.beast);
+  expect(a.sunk).toBe(b.sunk);
+  expect(a.sailed).toBe(b.sailed);
+});
+
+test('touching land or a rock sinks the ship at once, and you start again', () => {
+  let lost = 0;
+  for (let seed = 0; seed < 30; seed++) {
+    const s = new Sim(seed), start = { x: s.boat.x, y: s.boat.y };
+    for (let i = 0; i < 6000; i++) {
+      const before = s.sunk;
+      s.step(wander(i), { speed: 160, glide: 10 });
+      let touching = false;
+      for (const along of [17, 0, -15]) if (s.world.isSolid(s.boat.x + Math.cos(s.boat.a) * along, s.boat.y + Math.sin(s.boat.a) * along)) touching = true;
+      if (touching && !s.sunk) throw new Error(`still afloat: seed ${seed} step ${i}`);
+      if (s.sunk && !before) lost++;
+      if (!s.sunk && before) expect(s.boat).toMatchObject({ ...start, vx: 0, vy: 0 });
+    }
+  }
+  console.log('ships lost on land and rocks:', lost);
+  expect(lost).toBeGreaterThan(30);
+});
+
+test('the spikes sink the ship, and only when one is really in the hull', () => {
+  let lost = 0;
+  for (let seed = 0; seed < 40; seed++) {
+    const s = new Sim(seed);
+    s.world.isSolid = () => false;                                  // so nothing else can sink it
+    for (let i = 0; i < 9000; i++) {
+      const before = s.sunk;
+      s.step({ x: 0, y: 0 }, tune);
+      const nearest = s.beast ? Math.min(...Array.from({ length: SPIKES }, (_, k) => { const p = spike(s.beast!, k, s.time, 1); return Math.hypot(p.x - s.boat.x, p.y - s.boat.y); })) : Infinity;
+      if (nearest < 7) expect(s.sunk).toBeGreaterThan(0);
+      if (s.sunk && !before) { lost++; expect(nearest).toBeLessThan(18); }
+    }
+  }
+  console.log('ships lost to the spikes:', lost);
+  expect(lost).toBeGreaterThan(10);
+});
+
+test('you never sink just by waiting where you start, before the creature comes', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const s = new Sim(seed);
+    for (let i = 0; i < 400; i++) s.step({ x: 0, y: 0 }, tune);
+    expect(s.sunk).toBe(0);
+  }
+});
+
+test('sailing feels the same a million blocks out', () => {
+  const near = new Sim(1219), far = new Sim(1219);
+  far.boat.x += 1_000_000 * TILE;
+  const x0 = near.boat.x, x1 = far.boat.x;
+  near.world.isSolid = far.world.isSolid = () => false;
+  for (let i = 0; i < 600; i++) { near.step(wander(i), tune); far.step(wander(i), tune); }
+  expect(far.boat.x - x1).toBeCloseTo(near.boat.x - x0, 5);
+});
+
+test('tiles can be changed, and the change lasts', () => {
+  const w = new World(5), tx = -17, ty = 31, tree = objectId('palm_0'), before = w.version(-2, 1);
+  w.setGround(tx, ty, Ground.Hill); w.setObject(tx, ty, tree);
+  expect(w.isLand((tx + 0.5) * TILE, (ty + 0.5) * TILE)).toBe(true);
+  expect(w.version(-2, 1)).toBeGreaterThan(before);
+  expect(w.version(-2, 2)).toBeGreaterThan(0);                    // the next chunk down touches this tile
+  for (let i = 0; i < 3000; i++) w.ground(i * 16, 5000);          // wander far enough to forget untouched chunks
+  expect(w.ground(tx, ty)).toBe(Ground.Hill);
+  expect(OBJECTS[w.object(tx, ty)]).toBe('palm_0');
+});
+
+test('every object has a picture', () => {
+  const sheet = JSON.parse(readFileSync(new URL('../src/art/sheet.json', import.meta.url), 'utf8'));
+  // Swaying plants have one drawing for each step of the sway
+  const pictures = (name: string) => name === 'fire' ? ['fire_0'] : FRAMES[name.split('_')[0]] ? Array.from({ length: FRAMES[name.split('_')[0]] }, (_, f) => `${name}_${f}`) : [name];
+  const missing = OBJECTS.filter(name => name).flatMap(pictures).filter(p => !(p in sheet));
+  expect(missing).toEqual([]);
+});
+
+test('the creature comes often, and no part of it is ever under land', () => {
+  let visits = 0, close = 0, longest = 0, still = 0;
+  for (let seed = 0; seed < 40; seed++) {
+    const s = new Sim(seed);
+    s.world.isSolid = () => false;                                  // this ship steers blind, so let it pass over land
+    let here = false, near = false, last = 0;
+    for (let i = 0; i < 9000; i++) {
+      const lost = s.sunk > 0;
+      s.step(wander(i), tune);
+      if (s.beast && !here) { visits++; near = false; }
+      if (!s.beast && here && !lost) expect(last).toBeGreaterThan(400);          // it only ever goes when it is far out of sight
+      here = !!s.beast;
+      if (!s.beast) continue;
+      last = Math.hypot(s.beast.x[0] - s.boat.x, s.beast.y[0] - s.boat.y);
+      still = Math.hypot(s.beast.x[0] - s.beast.prevX[0], s.beast.y[0] - s.beast.prevY[0]) < 0.05 ? still + 1 : 0;
+      longest = Math.max(longest, still);
+      if (!near && Math.hypot(s.beast.x[0] - s.boat.x, s.beast.y[0] - s.boat.y) < 110) { near = true; close++; }
+      for (let k = 0; k < SEGMENTS; k++) for (const [dx, dy] of [[0, 0], [-10, 0], [10, 0], [0, -10], [0, 10]])
+        if (s.world.isLand(s.beast.x[k] + dx, s.beast.y[k] + dy)) throw new Error(`seed ${seed} step ${i} segment ${k}`);
+    }
+  }
+  console.log(`creature visits: ${visits}, came into view: ${close}, longest it was ever stuck: ${(longest / 60).toFixed(1)}s`);
+  expect(longest).toBeLessThan(60);
+  expect(visits).toBeGreaterThan(40);
+  expect(close).toBeGreaterThan(visits / 3);
+});
+
+test('fish, rays and sharks never swim under land', () => {
+  const seen: Record<string, number> = {};
+  for (const seed of [1219, 5, 77]) {
+    const w = new World(seed);
+    for (let cy = -10; cy < 10; cy++) for (let cx = -10; cx < 10; cx++) for (const s of decorate(w, cx, cy).swimmers) {
+      seen[s.kind] = (seen[s.kind] ?? 0) + 1;
+      for (let k = 0; k < 200; k++) {
+        const [x, y] = route(s, k / 200 * Math.PI * 2);
+        for (const d of [-6, 0, 6]) if (w.isLand((x + d) / ART, (y + d) / ART)) throw new Error(`${s.kind} in seed ${seed}`);
+      }
+    }
+  }
+  console.log('sea life:', JSON.stringify(seen), 'in', 1200 * CHUNK * CHUNK, 'tiles');
+  expect(Object.keys(seen).sort()).toEqual(['fish0', 'fish1', 'ray', 'shark']);
+});
+
+test('wind and swell depend only on the seed and the clock', () => {
+  const a = new Sea(42), b = new Sea(42), c = new Sea(43);
+  for (const t of [0, 13.5, 600, 86400]) {
+    expect(a.wind(t)).toEqual(b.wind(t));
+    expect(a.at(123.4, -56.7, t)).toEqual(b.at(123.4, -56.7, t));
+    expect(a.gust(10, 20, t)).toBe(b.gust(10, 20, t));
+  }
+  expect(a.wind(100)).not.toEqual(c.wind(100));
+  // Asked out of order, it still agrees: nothing is carried from one call to the next
+  const late = a.at(5, 5, 300), early = a.at(5, 5, 10);
+  expect(new Sea(42).at(5, 5, 10)).toEqual(early);
+  expect(new Sea(42).at(5, 5, 300)).toEqual(late);
+});
+
+test('the swell is gentle in light air, bigger in a gale, and never folds over', () => {
+  const height = (scale: number) => {
+    const sea = new Sea(1219); sea.scale = scale;
+    let biggest = 0, steepest = 0;
+    for (let t = 0; t < 600; t += 11) for (let x = 0; x < 400; x += 17) {
+      const [h, gx, gy] = sea.at(x * 2.3, x * 1.1, t);
+      biggest = Math.max(biggest, Math.abs(h)); steepest = Math.max(steepest, Math.hypot(gx, gy));
+    }
+    return { biggest, steepest };
+  };
+  const calm = height(0.2), normal = height(1), gale = height(2);
+  expect(calm.biggest).toBeLessThan(normal.biggest);
+  expect(normal.biggest).toBeLessThan(gale.biggest);
+  expect(gale.steepest).toBeLessThan(0.9);
+  // The slope reported matches the height, checked by a small step
+  const sea = new Sea(7), [, gx, gy] = sea.at(30, 40, 50), e = 0.001;
+  expect((sea.at(30 + e, 40, 50)[0] - sea.at(30 - e, 40, 50)[0]) / (2 * e)).toBeCloseTo(gx, 4);
+  expect((sea.at(30, 40 + e, 50)[0] - sea.at(30, 40 - e, 50)[0]) / (2 * e)).toBeCloseTo(gy, 4);
+});
+
+test('the ship rolls and pitches on the swell, within bounds, and settles in still air', () => {
+  for (const wind of [0, 1, 2]) {
+    const s = new Sim(77);
+    let roll = 0, pitch = 0;
+    for (let i = 0; i < 60 * 90; i++) {
+      s.step({ x: 0, y: 0 }, { speed: 72, glide: 4, wind });
+      roll = Math.max(roll, Math.abs(s.ride.roll)); pitch = Math.max(pitch, Math.abs(s.ride.pitch));
+    }
+    expect(roll).toBeLessThan(0.4); expect(pitch).toBeLessThan(0.3);
+    if (wind === 0) expect(roll).toBeLessThan(0.01);
+    if (wind === 2) expect(roll).toBeGreaterThan(0.05);
+  }
+});

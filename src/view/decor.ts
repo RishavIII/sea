@@ -1,0 +1,65 @@
+// Turns the object grid into sprites and lights, and adds the life underwater.
+
+import { Ground, OBJECTS, rockNumber } from '../sim/tiles';
+import { CHUNK, FOOT, TILE, World } from '../sim/world';
+import { ART, HEIGHT } from './land';
+
+type Rgb = readonly [number, number, number];
+/** A light. `reveal`, for a flame, is how far around it you can still see in a storm's black night. */
+export interface Light { x: number; y: number; z: number; radius: number; color: Rgb; flicker: number; reveal?: number; tint?: Rgb; strength?: number }
+export interface Thing { name: string; x: number; y: number; h: number; frames: number; phase: number; wet: boolean }
+export interface Swimmer { kind: 'fish0' | 'fish1' | 'ray' | 'shark'; x: number; y: number; phase: number; reach: number; speed: number }
+export interface Decor { things: Thing[]; lights: Light[]; swimmers: Swimmer[] }
+
+const FIRE = [1, 0.52, 0.18] as const;
+const SIZE = { fish0: 8, fish1: 8, ray: 24, shark: 28 };
+export const FRAMES: Record<string, number> = { palm: 7, bush: 3 };      // drawings of each plant swaying, made in tools/nature.mjs
+
+/** Where a swimmer is at a point on its lazy figure of eight, in art pixels. */
+export const route = (s: { x: number; y: number; reach: number }, t: number): [number, number] =>
+  [s.x + Math.sin(t) * s.reach, s.y + Math.sin(t * 2) * s.reach * 0.4];
+
+/** True if the whole route stays in open water, with `size` art pixels to spare. */
+export function clearRoute(world: World, s: { x: number; y: number; reach: number }, size: number): boolean {
+  const tile = TILE * ART;
+  for (let k = 0; k < 32; k++) {
+    const [x, y] = route(s, k / 32 * Math.PI * 2);
+    // Further to the south, because tall land there would cover it
+    for (let ty = Math.floor((y - size) / tile); ty <= Math.floor((y + size + 34) / tile); ty++)
+      for (let tx = Math.floor((x - size) / tile); tx <= Math.floor((x + size) / tile); tx++) {
+        const ground = world.ground(tx, ty);
+        if (ground >= Ground.Grass || (ground === Ground.Sand && ty * tile < y + size + 4)) return false;
+        if (ground <= Ground.Shallow && rockNumber(world.object(tx, ty)) >= 0 && ty * tile < y + size + 4) return false;
+      }
+  }
+  return true;
+}
+
+export function decorate(world: World, cx: number, cy: number): Decor {
+  const out: Decor = { things: [], lights: [], swimmers: [] }, size = TILE * ART;
+  for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
+    const tx = cx * CHUNK + i, ty = cy * CHUNK + j, r = (salt: number) => world.hash(tx, ty, salt);
+    const ground = world.ground(tx, ty), h = HEIGHT[ground], wet = h === 0, phase = r(24) * 6.28;
+    const x = (tx + 0.5) * size, name = OBJECTS[world.object(tx, ty)];
+
+    if (name) {
+      // Each object stands in the middle of its own tile
+      const y = (ty + FOOT) * size, kind = name.split('_')[0];
+      out.things.push({ name, x, y, h, frames: FRAMES[kind] ?? 0, phase, wet });
+      if (kind === 'fire') out.lights.push({ x, y, z: h + 12, radius: 150, color: FIRE, flicker: 0.12, reveal: 60 });
+    }
+
+    // Sea life likes the bright lagoons, where you can see it against the sand
+    const y = (ty + 0.5) * size, life = r(31), add = (kind: Swimmer['kind'], dx: number, dy: number, reach: number, late = 0) => {
+      const s: Swimmer = { kind, x: x + dx, y: y + dy, phase: phase + late, reach, speed: 0.75 + r(34) * 0.5 };
+      // Try smaller and smaller loops, and give up if there is no room at all
+      for (; s.reach > 14; s.reach *= 0.75) if (clearRoute(world, s, SIZE[kind])) { out.swimmers.push(s); return; }
+    };
+    if (ground === Ground.Shallow) {
+      if (life < 0.008) for (let n = 0; n < 7; n++) add(r(32) < 0.6 ? 'fish0' : 'fish1', (n * 29 % 50) - 25, (n * 37 % 40) - 20, 46, n * 0.16);
+      else if (life > 0.9955) add('ray', 0, 0, 60 + r(33) * 50);
+    }
+    if (wet && world.elevation(tx, ty) > 0.47 && r(35) > 0.9975) add('shark', 0, 0, 90 + r(33) * 70);
+  }
+  return out;
+}

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sea</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b6fc0; color: #f2fbff; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; image-rendering: pixelated; touch-action: none; cursor: crosshair; outline: none; }
+  #hint { position: fixed; left: 0; right: 0; bottom: calc(28px + env(safe-area-inset-bottom)); margin: 0; padding: 0 20px; text-align: center; pointer-events: none; text-shadow: 0 1px 4px #06345c; transition: opacity 1.5s; }
+  .sailing #hint { opacity: 0; }
+  #panel { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); }
+  summary { cursor: pointer; width: max-content; padding: 6px 12px; border-radius: 8px; background: #063a66b8; }
+  .box { display: grid; gap: 12px; margin-top: 8px; padding: 14px; width: 200px; border-radius: 10px; background: #063a66d9; }
+  label { display: grid; gap: 4px; }
+  input { width: 100%; margin: 0; accent-color: #4fc3fb; }
+  button { padding: 8px; border: 0; border-radius: 6px; background: #2757b8; color: #fff; font: inherit; cursor: pointer; }
+  button:hover { background: #3169d8; }
+  :is(summary, button, input):focus-visible { outline: 2px solid #95e6ff; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="sea" tabindex="0" aria-label="The sea"></canvas>
+<details id="panel">
+  <summary>Settings</summary>
+  <div class="box">
+    <label>Speed <input id="speed" type="range" min="30" max="160" value="72"></label>
+    <label>Glide <input id="glide" type="range" min="0" max="10" value="4"></label>
+    <label>Darkness <input id="dark" type="range" min="0" max="100" value="0"></label>
+    <label>Wind <input id="wind" type="range" min="0" max="300" value="100"></label>
+    <label>Zoom <input id="zoom" type="range" min="-1" max="2" step="1" value="0"></label>
+    <button id="newSea">New sea</button>
+    <span id="dist"></span>
+  </div>
+</details>
+<p id="hint">WASD or arrows to sail. On a phone, press and drag.</p>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

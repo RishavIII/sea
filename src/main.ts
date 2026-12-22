@@ -1,0 +1,66 @@
+import { Controls } from './input';
+import { Beast } from './sim/beast';
+import { Sim, STEP } from './sim/sim';
+import { View } from './view/view';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('sea');
+const speed = $<HTMLInputElement>('speed'), glide = $<HTMLInputElement>('glide'), dark = $<HTMLInputElement>('dark'), zoom = $<HTMLInputElement>('zoom'), wind = $<HTMLInputElement>('wind');
+
+async function main() {
+  const view = await View.create(canvas);
+  const controls = new Controls(canvas);
+  let sim = new Sim(1219), last = performance.now(), owed = 0;
+  view.reset(sim);
+
+  $('newSea').addEventListener('click', () => {
+    sim = new Sim(Math.floor(Math.random() * 1e6));
+    view.reset(sim);
+    canvas.focus();
+  });
+  // Hand the keyboard back to the boat after dragging a slider
+  for (const s of [speed, glide, dark, zoom, wind]) s.addEventListener('pointerup', () => canvas.focus());
+
+  zoom.addEventListener('input', () => view.setZoom(+zoom.value));
+
+  function frame(now: number) {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+
+    // The rules always run 60 times a second, whatever the screen's refresh rate
+    const input = controls.read(view.boatOnScreen.x, view.boatOnScreen.y);
+    const tune = { speed: +speed.value, glide: +glide.value, wind: +wind.value / 100 };
+    let steps = 0;
+    for (owed += dt; owed >= STEP; owed -= STEP, steps++) sim.step(input, tune);
+
+    view.draw(sim, owed / STEP, dt, steps, +dark.value / 100);
+    $('dist').textContent = Math.round(sim.sailed).toLocaleString() + ' blocks sailed';
+    if (sim.sailed > 12) document.body.classList.add('sailing');
+    requestAnimationFrame(frame);
+  }
+  let photoWind = 1;
+  if (import.meta.env.MODE === 'photo') {
+    // For tools/photo.py: drive the game by hand instead of in real time
+    Object.assign(window, { photo: {
+      go: (seed: number, x: number, y: number) => { sim = new Sim(seed); if (x !== -1) { sim.boat.x = x; sim.boat.y = y; } view.reset(sim); },
+      wind: (w: number) => { photoWind = w; },
+      run: (n: number, x: number, y: number, darkness: number, beast: boolean) => {
+        for (let i = 0; i < n; i++) {
+          sim.step({ x, y }, { speed: 72, glide: 4, wind: photoWind });
+          if (beast && i === 0) sim.beast = new Beast(sim.boat.x - 150, sim.boat.y + 45, 0);
+          view.draw(sim, 0, STEP, 1, darkness);
+        }
+      },
+      sim: () => sim,
+      view: () => view,
+    } });
+    return;
+  }
+  canvas.focus();
+  requestAnimationFrame(frame);
+}
+
+main().catch(err => {
+  console.error(err);
+  $('hint').textContent = "Couldn't start the graphics. Check that WebGL 2 is turned on in this browser.";
+});

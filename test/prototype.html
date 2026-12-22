@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sea</title>
+<style>
+  body { margin: 0; padding: 16px; background: #080c1c; color: #b9c4de; font: 14px system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; }
+  canvas { display: block; width: 100%; aspect-ratio: 340/210; image-rendering: pixelated; border-radius: 12px; touch-action: none; cursor: crosshair; }
+  .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <canvas id="sea" width="340" height="210" tabindex="0"></canvas>
+  <div class="row">
+    <label>Speed <input id="speed" type="range" min="30" max="160" value="72"></label>
+    <label>Glide <input id="glide" type="range" min="0" max="10" value="4"></label>
+    <label>Darkness <input id="dark" type="range" min="0" max="95" value="72"></label>
+    <button id="newSea">New sea</button>
+    <span id="dist"></span>
+  </div>
+  <p>WASD or arrows to sail. On touch, press and drag.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('sea'), g = canvas.getContext('2d');
+const W = 340, H = 210, T = 8;          // screen size and tile size, in pixels
+const LAND = 0.645;                     // lower = more land, higher = more ocean
+
+const overlay = document.createElement('canvas');
+overlay.width = W; overlay.height = H;
+const d = overlay.getContext('2d');
+
+let seed = 1219, cache = new Map(), keys = {}, pointer = null;
+let sailed = 0, time = 0, last = 0, wake = [], beast = null, nextBeast = 7;
+const boat = { x: 0, y: 0, vx: 0, vy: 0, a: 0 }, cam = { x: 0, y: 0 };
+
+// ---------- World generation ----------
+function hash(x, y, s) {
+  let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed + s, 1274126177);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+function noise(x, y, s) {
+  const i = Math.floor(x), j = Math.floor(y);
+  let u = x - i, v = y - j;
+  u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  const p = hash(i, j, s), q = hash(i + 1, j, s), r = hash(i, j + 1, s), t = hash(i + 1, j + 1, s);
+  return (p + (q - p) * u) * (1 - v) + (r + (t - r) * u) * v;
+}
+function elevation(x, y) {
+  const k = x + ',' + y;
+  let e = cache.get(k);
+  if (e === undefined) {
+    if (cache.size > 40000) cache.clear();
+    e = 0.7 * noise(x / 20, y / 20, 1) + 0.3 * noise(x / 7, y / 7, 2);  // 20 = island size
+    cache.set(k, e);
+  }
+  return e;
+}
+const isLand = (px, py) => elevation(Math.floor(px / T), Math.floor(py / T)) > LAND;
+
+function start() {
+  cache.clear();
+  let x = 0;
+  while (x < 3000) {                    // look for open water
+    let ok = true;
+    for (let i = -4; i < 5 && ok; i++)
+      for (let j = -4; j < 5; j++)
+        if (elevation(x + i, j) > 0.58) { ok = false; break; }
+    if (ok) break;
+    x++;
+  }
+  boat.x = x * T; boat.y = 0; boat.vx = boat.vy = 0;
+  cam.x = boat.x; cam.y = boat.y;
+  sailed = 0; wake = []; beast = null; nextBeast = time + 7;
+}
+
+// ---------- Input ----------
+function direction() {
+  let x = 0, y = 0;
+  if (keys.a || keys.arrowleft) x--;
+  if (keys.d || keys.arrowright) x++;
+  if (keys.w || keys.arrowup) y--;
+  if (keys.s || keys.arrowdown) y++;
+  if (pointer) {
+    x = pointer.x - (boat.x - cam.x + W / 2);
+    y = pointer.y - (boat.y - cam.y + H / 2);
+    if (Math.hypot(x, y) < 8) return [0, 0];
+  }
+  const m = Math.hypot(x, y);
+  return m ? [x / m, y / m] : [0, 0];
+}
+
+// ---------- Update ----------
+function step(t) {
+  const dt = Math.min(0.05, (t - last) / 1000 || 0);
+  last = t; time += dt;
+
+  // Sailing: velocity eases toward where you're steering
+  const top = +$('speed').value, k = 4 / (1 + $('glide').value * 0.6);
+  const dir = direction(), f = 1 - Math.exp(-k * dt);
+  boat.vx += (dir[0] * top - boat.vx) * f;
+  boat.vy += (dir[1] * top - boat.vy) * f;
+
+  const nx = boat.x + boat.vx * dt, ny = boat.y + boat.vy * dt, ox = boat.x, oy = boat.y;
+  if (isLand(nx + Math.sign(boat.vx) * 4, boat.y)) boat.vx *= -0.25; else boat.x = nx;
+  if (isLand(boat.x, ny + Math.sign(boat.vy) * 4)) boat.vy *= -0.25; else boat.y = ny;
+  sailed += Math.hypot(boat.x - ox, boat.y - oy) / T;
+
+  const v = Math.hypot(boat.vx, boat.vy);
+  if (v > 4) {
+    let z = Math.atan2(boat.vy, boat.vx) - boat.a;
+    z = Math.atan2(Math.sin(z), Math.cos(z));
+    boat.a += z * (1 - Math.exp(-6 * dt));
+  }
+  if (v > 12 && Math.random() < v * dt * 0.5)
+    for (const s of [-1, 1])
+      wake.push({ x: boat.x - Math.cos(boat.a) * 7, y: boat.y - Math.sin(boat.a) * 7,
+                  vx: -Math.sin(boat.a) * s * 7, vy: Math.cos(boat.a) * s * 7, life: 1.6 });
+  wake = wake.filter(p => { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; return p.life > 0; });
+
+  // The camera looks ahead of the boat
+  const cf = 1 - Math.exp(-2.2 * dt);
+  cam.x += (boat.x + boat.vx * 0.55 - cam.x) * cf;
+  cam.y += (boat.y + boat.vy * 0.55 - cam.y) * cf;
+
+  // The monster
+  if (!beast && time > nextBeast) {
+    const s = Math.random() < 0.5 ? -1 : 1;
+    beast = { x: cam.x - s * 270, y: cam.y + (Math.random() - 0.5) * 120, s, p: Math.random() * 6 };
+  }
+  if (beast) {
+    beast.x += beast.s * 34 * dt;       // 34 = swim speed
+    if (Math.abs(beast.x - cam.x) > 480) { beast = null; nextBeast = time + 14 + Math.random() * 14; }
+  }
+  draw();
+  requestAnimationFrame(step);
+}
+
+// ---------- Draw ----------
+function rect(color, x, y, w, h) { g.fillStyle = color; g.fillRect(x, y, w, h); }
+
+function draw() {
+  const cx = Math.round(cam.x - W / 2), cy = Math.round(cam.y - H / 2);
+  const x0 = Math.floor(cx / T) - 5, y0 = Math.floor(cy / T) - 5;
+  const x1 = x0 + W / T + 11, y1 = y0 + H / T + 11;
+  const lights = [], tiles = [];        // light = [x, y, radius, isWarm]
+
+  // Water
+  rect('#12305a', 0, 0, W, H);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const e = elevation(x, y), X = x * T - cx, Y = y * T - cy;
+    if (e > LAND) { tiles.push([x, y, X, Y, e]); continue; }
+    if (e > 0.49) rect(e > 0.6 ? '#2f8f9d' : e > 0.55 ? '#1f6688' : '#184a73', X, Y, T, T);
+    const r = hash(x, y, 5);
+    if (Math.sin(time * 1.3 + r * 40) > 0.9 && r < 0.35)
+      rect(e > 0.55 ? '#7cc9cf' : '#2c5f94', X + 1 + Math.floor(r * 9), Y + 3, 3, 1);
+    if (e > 0.6 && r > 0.95) {          // glowing reeds
+      rect('#6fe0c0', X + 2, Y + 1, 1, 6); rect('#6fe0c0', X + 5, Y + 3, 1, 4);
+      lights.push([X + 4, Y + 3, 15, 0]);
+    }
+  }
+
+  // Monster
+  if (beast) {
+    const wave = i => beast.y + Math.sin(time * 1.1 + beast.p - i * 0.28) * 13 - cy;
+    g.fillStyle = '#0b1f40';
+    for (let i = 0; i < 24; i++) {      // 24 = body length
+      const r = i < 3 ? 11 + i * 2 : 17 - i * 0.65;
+      g.beginPath(); g.arc(beast.x - beast.s * i * 8 - cx, wave(i), Math.max(2, r), 0, 7); g.fill();
+    }
+    const ex = beast.x - cx + beast.s * 3, ey = wave(0);
+    rect('#b9e8ff', ex, ey - 6, 2, 2); rect('#b9e8ff', ex, ey + 4, 2, 2);
+    lights.push([ex, ey, 11, 0]);
+  }
+
+  // Islands
+  for (const [x, y, X, Y, e] of tiles) {
+    rect(e > 0.76 ? '#2f6b45' : e > 0.69 ? '#468a50' : '#d9bd83', X, Y, T, T);
+    if (elevation(x, y + 1) <= LAND) rect('#a98852', X, Y + T - 2, T, 2);
+  }
+  for (const [x, y, X, Y, e] of tiles) {
+    const r = hash(x, y, 7);
+    if (e > 0.69) {
+      if (r < 0.16) {                   // tree
+        rect('#5b3d2a', X + 3, Y + 2, 2, 5); rect('#1f5238', X - 1, Y - 5, 10, 7);
+        rect('#1f5238', X + 1, Y - 8, 6, 4); rect('#347a4d', X + 1, Y - 6, 4, 2);
+      } else if (r < 0.185) {           // glowing mushroom
+        rect('#e8e0ff', X + 3, Y + 3, 2, 4); rect('#a48cf0', X + 1, Y + 1, 6, 3);
+        lights.push([X + 4, Y + 2, 20, 0]);
+      }
+    } else if (r < 0.022) {             // campfire
+      rect('#5b3d2a', X + 1, Y + 5, 6, 2); rect('#f08a35', X + 2, Y + 2, 4, 3);
+      rect('#ffd873', X + 3, Y + (Math.sin(time * 9 + r * 900) > 0 ? 1 : 2), 2, 3);
+      lights.push([X + 4, Y + 3, 36, 1]);
+    }
+  }
+
+  // Wake
+  for (const p of wake) {
+    g.globalAlpha = Math.min(1, p.life) * 0.6;
+    rect('#d5f0f5', Math.round(p.x - cx), Math.round(p.y - cy), 2, 1);
+  }
+  g.globalAlpha = 1;
+
+  // Boat
+  const bx = boat.x - cx, by = boat.y - cy + Math.sin(time * 2) * 0.7;
+  const poly = (color, pts) => {
+    g.fillStyle = color; g.beginPath();
+    pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.fill();
+  };
+  g.save(); g.translate(bx, by); g.rotate(boat.a);
+  poly('#4f2f20', [[11, 0], [5, -5], [-8, -5], [-9, 0], [-8, 5], [5, 5]]);
+  poly('#a86f42', [[8, 0], [4, -3], [-7, -3], [-7, 3], [4, 3]]);
+  const puff = 2 + Math.hypot(boat.vx, boat.vy) * 0.035;  // the sail fills with speed
+  g.fillStyle = '#f3ead5'; g.beginPath(); g.moveTo(0, -8);
+  g.quadraticCurveTo(puff * 2, 0, 0, 8); g.lineTo(-2, 8);
+  g.quadraticCurveTo(puff, 0, -2, -8); g.fill();
+  rect('#ffd873', 8, -1, 2, 2);
+  g.restore();
+  lights.push([bx, by, 62, 1]);         // 62 = your lantern's reach
+
+  // Darkness, with holes cut out around each light
+  const D = $('dark').value / 100;
+  d.globalCompositeOperation = 'source-over';
+  d.clearRect(0, 0, W, H);
+  d.fillStyle = `rgba(5,8,26,${D})`; d.fillRect(0, 0, W, H);
+  d.globalCompositeOperation = 'destination-out';
+  d.fillStyle = 'rgba(0,0,0,0.38)';
+  for (const [x, y, r, warm] of lights) {
+    const R = r + Math.sin(time * 5 + r) * (warm ? 1 : 0.3);
+    for (const m of [1, 0.82, 0.62, 0.4]) { d.beginPath(); d.arc(x, y, R * m, 0, 7); d.fill(); }
+  }
+  g.drawImage(overlay, 0, 0);
+  g.fillStyle = `rgba(255,170,70,${0.09 * D})`;
+  for (const [x, y, r, warm] of lights) if (warm)
+    for (const m of [0.8, 0.45]) { g.beginPath(); g.arc(x, y, r * m, 0, 7); g.fill(); }
+
+  $('dist').textContent = Math.round(sailed).toLocaleString() + ' blocks sailed';
+}
+
+// ---------- Events ----------
+const used = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (e.target.tagName !== 'INPUT' && used.includes(k)) { keys[k] = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('blur', () => { keys = {}; pointer = null; });
+function setPointer(e) {
+  const r = canvas.getBoundingClientRect();
+  pointer = { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+canvas.addEventListener('pointerdown', e => { canvas.focus(); canvas.setPointerCapture(e.pointerId); setPointer(e); });
+canvas.addEventListener('pointermove', e => { if (pointer) setPointer(e); });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { pointer = null; });
+$('newSea').addEventListener('click', () => { seed = Math.floor(Math.random() * 1e6); start(); canvas.focus(); });
+
+start();
+canvas.focus();
+requestAnimationFrame(step);
+</script>
+</body>
+</html>
