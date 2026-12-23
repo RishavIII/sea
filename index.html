@@ -11,7 +11,8 @@
   .sailing #hint { opacity: 0; }
   #panel { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); }
   summary { cursor: pointer; width: max-content; padding: 6px 12px; border-radius: 8px; background: #063a66b8; }
-  .box { display: grid; gap: 12px; margin-top: 8px; padding: 14px; width: 200px; border-radius: 10px; background: #063a66d9; }
+  .box { display: grid; gap: 12px; margin-top: 8px; padding: 14px; width: 200px; border-radius: 10px; background: #063a66d9;
+          max-height: calc(100vh - 80px - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; }   /* scrolls on short screens */
   label { display: grid; gap: 4px; }
   input { width: 100%; margin: 0; accent-color: #4fc3fb; }
   button { padding: 8px; border: 0; border-radius: 6px; background: #2757b8; color: #fff; font: inherit; cursor: pointer; }
