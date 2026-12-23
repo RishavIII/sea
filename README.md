@@ -1,5 +1,7 @@
 # Sea
 
+Play the latest version at **https://rishaviii.github.io/sea/** (published from `main` on every push).
+
 Install [Node](https://nodejs.org) once, then in this folder:
 
     npm install      # first time only
