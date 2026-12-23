@@ -27,7 +27,7 @@ const MAX_CHUNKS = 1024;
 const OFFSET = 2 ** 24;         // keeps chunk keys positive
 const REACH = 4;                // a changed tile can affect how tiles this far away look
 
-interface Chunk { ground: Uint8Array; object: Uint8Array; edited: boolean }
+interface Chunk { ground: Uint8Array; object: Uint8Array; height: Float32Array; edited: boolean }
 
 export class World {
   private chunks = new Map<number, Chunk>();
@@ -71,13 +71,28 @@ export class World {
   setGround(tx: number, ty: number, ground: Ground) { this.change(tx, ty, 'ground', ground); }
   setObject(tx: number, ty: number, object: number) { this.change(tx, ty, 'object', object); }
 
-  isLand(px: number, py: number): boolean {
-    return this.ground(Math.floor(px / TILE), Math.floor(py / TILE)) >= Ground.Sand;
+  /** A tile's elevation, as it was raised (see `elevation`), remembered with its chunk. */
+  height(tx: number, ty: number): number {
+    return this.chunk(tx >> 4, ty >> 4).height[(ty & 15) * CHUNK + (tx & 15)];
+  }
+
+  /** The sea floor's smooth height at a point: tile heights blended between tile middles, as the drawing does. */
+  bedAt(px: number, py: number): number {
+    const u = px / TILE - 0.5, v = py / TILE - 0.5, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j;
+    return (this.height(i, j) * (1 - f) + this.height(i + 1, j) * f) * (1 - g) + (this.height(i, j + 1) * (1 - f) + this.height(i + 1, j + 1) * f) * g;
+  }
+
+  /** Land. Without a sea level, every land tile counts. With one, sand counts only where it stands above the
+   *  water: a beach's foot and the lee's sandbars go under at high tide and come out at low. Grass and hills never do. */
+  isLand(px: number, py: number, level?: number): boolean {
+    const g = this.ground(Math.floor(px / TILE), Math.floor(py / TILE));
+    if (level === undefined || g !== Ground.Sand) return g >= Ground.Sand;
+    return this.bedAt(px, py) > LAND + level;
   }
 
   /** Land, or a rock. Things that stop a boat. */
-  isSolid(px: number, py: number): boolean {
-    if (this.isLand(px, py)) return true;
+  isSolid(px: number, py: number, level?: number): boolean {
+    if (this.isLand(px, py, level)) return true;
     const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
     for (let j = ty - 1; j <= ty + 1; j++) for (let i = tx - 1; i <= tx + 1; i++) {
       const rock = rockNumber(this.object(i, j));
@@ -107,7 +122,7 @@ export class World {
     let c = this.chunks.get(k);
     if (!c) {
       if (this.chunks.size >= MAX_CHUNKS) for (const [old, v] of this.chunks) if (!v.edited) this.chunks.delete(old);
-      c = { ground: new Uint8Array(CHUNK * CHUNK), object: new Uint8Array(CHUNK * CHUNK), edited: false };
+      c = { ground: new Uint8Array(CHUNK * CHUNK), object: new Uint8Array(CHUNK * CHUNK), height: new Float32Array(CHUNK * CHUNK), edited: false };
       // Heights for the chunk and a beach's width all round it, so every tile can see the water near it
       const B = BEACH + 1, n = CHUNK + 2 * B, height = new Float32Array(n * n), reach = new Float32Array(n * n);
       let any = false;
@@ -156,6 +171,7 @@ export class World {
           for (let dy = -2; dy <= 2 && !coastal; dy++) for (let dx = -2; dx <= 2; dx++) if (height[at + dy * n + dx] > LAND) { coastal = true; break; }
         const rough = coastal ? exposed(i, j) : 0;
         c.ground[j * CHUNK + i] = ground;
+        c.height[j * CHUNK + i] = e;
         c.object[j * CHUNK + i] = this.grow(tx, ty, e, ground, m, rough);
       }
       this.chunks.set(k, c);

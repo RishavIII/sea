@@ -66,7 +66,7 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
   const color = new Uint8Array(W * sheetH * 4), surface = new Uint8Array(W * sheetH * 4), deep = new Uint8Array(W * (W + DROP) * 4);
   const put = (o: number, c: Rgb, nx: number, ny: number, glow: number) => {
     color[o] = c[0]; color[o + 1] = c[1]; color[o + 2] = c[2]; color[o + 3] = 255;
-    surface[o] = nx * 127 + 128; surface[o + 1] = ny * 127 + 128; surface[o + 2] = glow * 255; surface[o + 3] = 255;
+    surface[o] = nx * 127 + 128; surface[o + 1] = ny * 127 + 128; surface[o + 2] = Math.round(glow * 255); surface[o + 3] = 255;
   };
   const banks: number[] = [];       // drawn last, over the floor they fall onto
   const sink = (o: number, c: Rgb, a: number) => { deep[o] = c[0] * a; deep[o + 1] = c[1] * a; deep[o + 2] = c[2] * a; deep[o + 3] = 255 * a; };
@@ -124,13 +124,14 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
         } else if (edge) t = 4; else if (rim) t = 3;
         if (HEIGHT[kinds[at - S]] > h || HEIGHT[kinds[at - S * 3]] > h) t = Math.min(t, 1) - 1;   // shade at the foot of a wall
         const flower = kind !== Ground.Sand && mark > 0.975 && lx === 2 && ly === 1;
-        put((y * W + i) * 4, flower ? [150, 225, 255] : pick(TOPS[kind], t), 0, 0, flower ? 1 : 0);
+        // Sand carries a glow of exactly 1/255: too faint to see, but it tells the water shader this is beach it may flood
+        put((y * W + i) * 4, flower ? [150, 225, 255] : pick(TOPS[kind], t), 0, 0, flower ? 1 : kind === Ground.Sand ? 1 / 255 : 0);
 
         // The wall below it
         for (let k = 1; k <= h - front; k++) {
           const o = ((y + k) * W + i) * 4, drip = kind > Ground.Sand && k <= 2 + Math.floor(fineNoise(gx * 3, 5) * 4);
           if (drip) put(o, pick(TOPS[kind], k === 1 ? 2 : 1), 0, 0.7, 0);
-          else if (kind === Ground.Sand) put(o, pick(SAND, k === 1 ? 1 : 0), 0, 0.8, 0);
+          else if (kind === Ground.Sand) put(o, pick(SAND, k === 1 ? 1 : 0), 0, 0.8, 1 / 255);
           else put(o, pick(ROCK, wall(gy - h + k, k > 8)), 0, 0.7, 0);
         }
         // The sea floor carries on underneath
@@ -180,10 +181,10 @@ function fieldTexture(world: World, cx: number, cy: number): Texture {
     const e = world.elevation(cx * CHUNK + k % (CHUNK + 2) - 1, cy * CHUNK + Math.floor(k / (CHUNK + 2)) - 1);
     return Math.max(0, Math.min(1, (e - 0.25) / (SHELF - 0.25)));
   });
-  // The floor itself rises smoothly, whatever tile it is drawn as: elevation 0.25 to 0.60, read back by the shader
+  // The floor itself rises smoothly, whatever tile it is drawn as: elevation 0.25 to 0.70, read back by the shader
   const bed = Array.from({ length: (CHUNK + 2) ** 2 }, (_, k) => {
     const e = world.elevation(cx * CHUNK + k % (CHUNK + 2) - 1, cy * CHUNK + Math.floor(k / (CHUNK + 2)) - 1);
-    return Math.max(0, Math.min(1, (e - 0.25) / 0.35));
+    return Math.max(0, Math.min(1, (e - 0.25) / 0.45));
   });
   for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
     const y = j + far * TILE, x = i + far * TILE, o = (j * side + i) * 4, k = kind[(y >> 3) * wide + (x >> 3)];

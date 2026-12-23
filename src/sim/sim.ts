@@ -137,8 +137,8 @@ export class Sim {
 
   /** Is any part of the hull touching land or a rock? */
   private aground(): boolean {
-    const b = this.boat, c = Math.cos(b.a), s = Math.sin(b.a);
-    return HULL.some(([along, across]) => this.world.isSolid(b.x + c * along - s * across, b.y + s * along + c * across));
+    const b = this.boat, c = Math.cos(b.a), s = Math.sin(b.a), level = this.sea.level(this.time);
+    return HULL.some(([along, across]) => this.world.isSolid(b.x + c * along - s * across, b.y + s * along + c * across, level));
   }
 
   /** Has one of the creature's spikes gone through the hull? */

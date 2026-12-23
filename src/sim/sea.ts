@@ -12,6 +12,11 @@ export const G = 45;
 const LAG = 25;
 /** Gusts travel downwind at this speed, so you can watch one cross an island. */
 const GUST_SPEED = 60;
+/** Sea level, in the world's elevation units (a beach climbs about 0.015 a tile), measured from the line
+ *  the coast is drawn at. Mean a little below it, so the lee's sandbars stand mostly dry; a tide of ±TIDE
+ *  every TIDE_PERIOD seconds (twice a day on Earth, every 8 minutes here); and up to SURGE more in a storm,
+ *  as the wind piles water against the coast. */
+export const MEAN_LEVEL = -0.012, TIDE = 0.014, TIDE_PERIOD = 480, SURGE = 0.02;
 
 /** The swell is 4 wavelengths, each arriving from 8 directions. The longest only builds in a storm. */
 const BANDS = [124, 76, 46, 28];
@@ -64,6 +69,7 @@ export class Sea {
   /** Heights of each wave at the time last asked for, by `swell`. */
   readonly amp = new Float64Array(SWELL_WAVES);
   private ampAt = NaN;
+  private tidePhase: number;
 
   constructor(seed: number) {
     const rnd = generator(seed);
@@ -82,6 +88,13 @@ export class Sea {
         this.w[i] = Math.sqrt(G * k); this.phase[i] = rnd() * TAU;
       }
     });
+    this.tidePhase = rnd() * TAU;
+  }
+
+  /** The sea's level at time t, above the coast's drawn line: tide plus storm surge. Waves come on top of this. */
+  level(t: number): number {
+    const s = Math.min(1, Math.max(0, (this.state(t).strength - 0.6) / 0.7));
+    return MEAN_LEVEL + TIDE * Math.sin(TAU * t / TIDE_PERIOD + this.tidePhase) + SURGE * s * s * (3 - 2 * s);
   }
 
   /** The wind at time t. */

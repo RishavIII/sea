@@ -1,4 +1,4 @@
-import { Sea } from '../src/sim/sea';
+import { MEAN_LEVEL, Sea, SURGE, TIDE, TIDE_PERIOD } from '../src/sim/sea';
 import { FRAMES } from '../src/view/decor';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
@@ -67,6 +67,26 @@ test('the trade wind shapes the coasts: beaches in the lee, cliffs and rocks to 
   }
 });
 
+test('the tide covers and uncovers beaches and sandbars, never grass or hills', () => {
+  const s = new Sim(77), w = s.world, low = MEAN_LEVEL - TIDE, high = MEAN_LEVEL + TIDE + SURGE;
+  // The sea's level keeps within its range, and comes round again every tide
+  for (let t = 0; t < 2000; t += 7) {
+    const l = s.sea.level(t);
+    expect(l).toBeGreaterThanOrEqual(low - 1e-9); expect(l).toBeLessThanOrEqual(high + 1e-9);
+  }
+  s.sea.scale = 0;
+  expect(s.sea.level(123 + TIDE_PERIOD)).toBeCloseTo(s.sea.level(123), 9);
+  let sand = 0, dryLow = 0, dryHigh = 0, green = 0;
+  for (let y = -150; y < 150; y++) for (let x = -150; x < 150; x++) {
+    const g = w.ground(x, y), px = (x + 0.5) * TILE, py = (y + 0.5) * TILE;
+    if (g === Ground.Sand) { sand++; if (w.isLand(px, py, low)) dryLow++; if (w.isLand(px, py, high)) dryHigh++; }
+    if (g >= Ground.Grass) { green++; expect(w.isLand(px, py, high)).toBe(true); }
+  }
+  console.log(`sand dry at low tide ${(dryLow / sand * 100).toFixed(0)}%, at high tide in a storm ${(dryHigh / sand * 100).toFixed(0)}%`);
+  expect(dryLow / sand).toBeGreaterThan(dryHigh / sand + 0.1);
+  expect(green).toBeGreaterThan(0);
+});
+
 test('you always set out among islands', () => {
   for (let seed = 0; seed < 30; seed++) {
     const s = new Sim(seed), tx = Math.floor(s.boat.x / TILE), ty = Math.floor(s.boat.y / TILE);
@@ -93,7 +113,7 @@ test('touching land or a rock sinks the ship at once, and you start again', () =
       const before = s.sunk;
       s.step(wander(i), { speed: 160, glide: 10 });
       let touching = false;
-      for (const along of [17, 0, -15]) if (s.world.isSolid(s.boat.x + Math.cos(s.boat.a) * along, s.boat.y + Math.sin(s.boat.a) * along)) touching = true;
+      for (const along of [17, 0, -15]) if (s.world.isSolid(s.boat.x + Math.cos(s.boat.a) * along, s.boat.y + Math.sin(s.boat.a) * along, s.sea.level(s.time))) touching = true;
       if (touching && !s.sunk) throw new Error(`still afloat: seed ${seed} step ${i}`);
       if (s.sunk && !before) lost++;
       if (!s.sunk && before) expect(s.boat).toMatchObject({ ...start, vx: 0, vy: 0 });

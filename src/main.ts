@@ -5,7 +5,9 @@ import { View } from './view/view';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('sea');
-const speed = $<HTMLInputElement>('speed'), glide = $<HTMLInputElement>('glide'), dark = $<HTMLInputElement>('dark'), zoom = $<HTMLInputElement>('zoom'), wind = $<HTMLInputElement>('wind');
+const speed = $<HTMLInputElement>('speed'), glide = $<HTMLInputElement>('glide'), zoom = $<HTMLInputElement>('zoom'), wind = $<HTMLInputElement>('wind');
+// Weather: four separate knobs. All at the sunny end is a calm bright day; all at the far end, a black storm at night.
+const sun = $<HTMLInputElement>('sun'), gloom = $<HTMLInputElement>('gloom'), rain = $<HTMLInputElement>('rain');
 
 async function main() {
   const view = await View.create(canvas);
@@ -19,7 +21,7 @@ async function main() {
     canvas.focus();
   });
   // Hand the keyboard back to the boat after dragging a slider
-  for (const s of [speed, glide, dark, zoom, wind]) s.addEventListener('pointerup', () => canvas.focus());
+  for (const s of [speed, glide, zoom, wind, sun, gloom, rain]) s.addEventListener('pointerup', () => canvas.focus());
 
   zoom.addEventListener('input', () => view.setZoom(+zoom.value));
 
@@ -33,7 +35,7 @@ async function main() {
     let steps = 0;
     for (owed += dt; owed >= STEP; owed -= STEP, steps++) sim.step(input, tune);
 
-    view.draw(sim, owed / STEP, dt, steps, +dark.value / 100);
+    view.draw(sim, owed / STEP, dt, steps, 1 - +sun.value / 100, +gloom.value / 100, +rain.value / 100);
     $('dist').textContent = Math.round(sim.sailed).toLocaleString() + ' blocks sailed';
     if (sim.sailed > 12) document.body.classList.add('sailing');
     requestAnimationFrame(frame);
@@ -44,11 +46,11 @@ async function main() {
     Object.assign(window, { photo: {
       go: (seed: number, x: number, y: number) => { sim = new Sim(seed); if (x !== -1) { sim.boat.x = x; sim.boat.y = y; } view.reset(sim); },
       wind: (w: number) => { photoWind = w; },
-      run: (n: number, x: number, y: number, darkness: number, beast: boolean) => {
+      run: (n: number, x: number, y: number, darkness: number, beast: boolean, gloom = 0, rain = 0) => {
         for (let i = 0; i < n; i++) {
           sim.step({ x, y }, { speed: 72, glide: 4, wind: photoWind });
           if (beast && i === 0) sim.beast = new Beast(sim.boat.x - 150, sim.boat.y + 45, 0);
-          view.draw(sim, 0, STEP, 1, darkness);
+          view.draw(sim, 0, STEP, 1, darkness, gloom, rain);
         }
       },
       sim: () => sim,

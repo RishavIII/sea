@@ -11,7 +11,7 @@ import {
 import { BODY, spike, SPIKES } from '../sim/beast';
 import { angleBetween, LOOK_AHEAD, Sim } from '../sim/sim';
 import { Ground } from '../sim/tiles';
-import { TILE } from '../sim/world';
+import { LAND, TILE } from '../sim/world';
 import colorUrl from '../art/color.png?inline';
 import surfaceUrl from '../art/surface.png?inline';
 import sheet from '../art/sheet.json';
@@ -86,7 +86,8 @@ export class View {
   private weather = new Float32Array(4);      // for the last pass: how stormy, lightning, how the rain leans, how far it has fallen
   private rainFall = 0; private strike = -99; private nextStrike = 0;
   private felt = -1;                          // how rough the sea is, eased
-  private rough = 0; private flash = 0;       // how stormy it is, and the lightning, this frame
+  private rough = 0; private flash = 0;       // how rough the sea is, and the lightning, this frame
+  private gloom = -1; private rain = -1;      // storm cloud and rain, eased toward their sliders
   private night = 0;                          // how much a storm blacks out the night
   private lamps = new Float32Array(LAMPS * 4); // flames on screen, and how far around each you can see in a black storm
   private tints = new Float32Array(LAMPS * 4); // and their colours
@@ -114,11 +115,11 @@ export class View {
     this.scenePass = new Pass(SCENE, { uNoise: n, uWaves: none, uField: none, uUnder: none, uLife: none, uMirror: none, uStand: none, uSurface: none, uShelter: none }, {
       uSize: two(), uCam: two(), uGrid: two(), uGridAt: two(), uTime: one(), uDark: one(), uLightCount: one(),
       uLight: { value: this.lightPos, type: v4, size: LIGHTS }, uLightColor: { value: this.lightColor, type: v4, size: LIGHTS },
-      uSwell: { value: this.swell, type: v4, size: SWELL_WAVES }, uWind: { value: new Float32Array(4), type: v4 }, uDrift: two(), uSeaDir: two(), uSurf: two(), uBreak: { value: new Float32Array(4), type: v4 }, uStormAt: two(), uSun: { value: new Float32Array(SUN), type: 'vec3<f32>' }, uShelterAt: { value: new Float32Array(4), type: v4 }, uFoamAt: { value: this.foamAt, type: v4 } });
+      uSwell: { value: this.swell, type: v4, size: SWELL_WAVES }, uWind: { value: new Float32Array(4), type: v4 }, uDrift: two(), uSeaDir: two(), uSurf: two(), uBreak: { value: new Float32Array(4), type: v4 }, uStormAt: two(), uSun: { value: new Float32Array(SUN), type: 'vec3<f32>' }, uShelterAt: { value: new Float32Array(4), type: v4 }, uFoamAt: { value: this.foamAt, type: v4 }, uGloom: one(), uLevel: one() });
     this.brightPass = new Pass(BRIGHT, { uFrom: none }, { uStep: two() });
     this.blurPass = new Pass(BLUR, { uFrom: none }, { uStep: two() });
     this.finalPass = new Pass(FINAL, { uScene: none, uNear: none, uFar: none, uNoise: n }, {
-      uSize: two(), uScreen: two(), uPan: two(), uCam: two(), uZoom: one(), uTime: one(), uDark: one(), uStorm: { value: new Float32Array(4), type: v4 }, uNight: one(), uLamps: { value: this.lamps, type: v4, size: LAMPS }, uTints: { value: this.tints, type: v4, size: LAMPS } }, true);
+      uSize: two(), uScreen: two(), uPan: two(), uCam: two(), uZoom: one(), uTime: one(), uDark: one(), uStorm: { value: new Float32Array(4), type: v4 }, uNight: one(), uRain: one(), uLamps: { value: this.lamps, type: v4, size: LAMPS }, uTints: { value: this.tints, type: v4, size: LAMPS } }, true);
 
     this.underRoot.addChild(this.underPool, this.beast.shadow);
     this.lifeRoot.addChild(this.beast.skin, this.lifePool);       // small fish pass over the creature
@@ -181,7 +182,8 @@ export class View {
   }
 
   /** `between`: how far we are from the last update to the next. `steps`: updates since the last frame. */
-  draw(sim: Sim, between: number, dt: number, steps: number, darkness: number) {
+  /** `darkness` is night (1 − the Sunniness slider); `gloom` and `rain` are the Darkness and Rain sliders, 0 to 1. */
+  draw(sim: Sim, between: number, dt: number, steps: number, darkness: number, gloom = 0, rain = 0) {
     const b = sim.boat, prev = sim.prev, time = sim.time + between / 60, { w, h } = this;
     const bx = (prev.x + (b.x - prev.x) * between) * ART, by = (prev.y + (b.y - prev.y) * between) * ART;
     const angle = prev.a + angleBetween(prev.a, b.a) * between, speed = Math.hypot(b.vx, b.vy);
@@ -201,7 +203,7 @@ export class View {
     this.boatAt = { x: (bx - exactX) / (w - 2), y: (by - exactY) / (h - 2) };
 
     // The weather comes first: while lightning strikes, the whole scene is lit as if by day
-    this.sky(sim, time, dt, darkness);
+    this.sky(sim, time, dt, darkness, gloom, rain);
     darkness *= 1 - this.flash;
     this.sun = 1 - darkness;
     this.empty();
@@ -492,8 +494,8 @@ export class View {
     u.uSurf.set([this.surf, 0]);
     // Whitecaps cover a share W = 3.84e-6 U^3.41 of the sea at wind speed U m/s (Monahan). Taking the surface
     // height as Gaussian with spread σ, the crests that break are the ones above z σ, where P(η > z σ) = W.
-    // How rough it is comes from the sea, not the moment's wind, so the waves, the white water, the gloom,
-    // the rain and the lightning all rise and fall together. Eased, so a slider jump doesn't snap it either.
+    // How rough it is comes from the sea, not the moment's wind, so the waves and the white water
+    // rise and fall together. Eased, so a slider jump doesn't snap it either.
     const sigma = Math.sqrt(energy / 2), U = 14 * this.felt, W = Math.min(0.3, 3.84e-6 * U ** 3.41), rough = this.rough;
     this.spray = (this.spray + (60 + 70 * wind.strength) * dt) % 15360;
     u.uBreak.set([W > 1e-4 ? tail(W) * sigma : 1e6, Math.max(sigma, 0.01), rough, this.spray]);
@@ -506,8 +508,10 @@ export class View {
     at.along = (at.along + mx * wind.x + my * wind.y) % 15360; at.across = (at.across - mx * wind.y + my * wind.x) % 640;
     at.left = cx; at.top = cy;
     const { along, across } = at;
-    this.rainFall = (this.rainFall + (240 + 160 * rough) * dt) % 4864;
-    this.weather.set([rough, this.flash, Math.max(-0.9, Math.min(0.9, wind.x * wind.strength * 0.7)), this.rainFall]);
+    this.rainFall = (this.rainFall + (240 + 160 * this.rain) * dt) % 4864;
+    this.scenePass.set.uGloom = this.gloom;
+    this.scenePass.set.uLevel = LAND + sim.sea.level(time);
+    this.weather.set([this.gloom, this.flash, Math.max(-0.9, Math.min(0.9, wind.x * wind.strength * 0.7)), this.rainFall]);
     u.uStormAt.set([along, across]);
   }
 
@@ -527,6 +531,23 @@ export class View {
         const kept = sim.shelter.gains((x0 + i + 0.5) * CELL, (y0 + j + 0.5) * CELL, this.kept);
         for (let w = 0; w < SWELL_WAVES; w++) px[j * row + ((w >> 2) * across + i) * 4 + (w & 3)] = Math.round(kept[w] * 255);
       }
+      // The beach gets the swell of the water beside it, two tiles in, so the drawing can run waves up it.
+      // (On the water this changes nothing: the swell already fades out to nothing at the shoreline.)
+      for (let pass = 0; pass < 2; pass++) {
+        const before = px.slice();
+        for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) {
+          if (sim.world.ground(x0 + i, y0 + j) < Ground.Sand) continue;
+          for (let c = 0; c < groups * 4; c++) {
+            const at = j * row + ((c >> 2) * across + i) * 4 + (c & 3);
+            let most = before[at];
+            for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const ni = i + di, nj = j + dj;
+              if (ni >= 0 && nj >= 0 && ni < across && nj < down) most = Math.max(most, before[nj * row + ((c >> 2) * across + ni) * 4 + (c & 3)]);
+            }
+            px[at] = most;
+          }
+        }
+      }
       this.shelterTexture!.source.update();
       Object.assign(made, { x: x0, y: y0, version: sim.shelter.version });
     }
@@ -534,18 +555,22 @@ export class View {
   }
 
   /**
-   * How rough it is, and the lightning. Roughness comes from the sea, not the moment's wind, so the waves,
-   * the white water, the gloom, the rain and the lightning rise and fall together; eased, so a slider jump
-   * doesn't snap it. By night a storm blacks everything out, and lightning comes more often.
+   * The weather overhead. How rough the sea is comes from the sea itself (the wind, as the waves have caught up
+   * with it), and drives the white water. Storm cloud and rain come from their own sliders, eased so a jump
+   * doesn't snap them. Lightning needs both: a thunderstorm. By night, storm cloud blacks everything out.
    */
-  private sky(sim: Sim, time: number, dt: number, darkness: number) {
+  private sky(sim: Sim, time: number, dt: number, darkness: number, gloom: number, rain: number) {
     const felt = sim.sea.state(time).strength;
     if (this.felt < 0) this.felt = felt;
     this.felt += (felt - this.felt) * (1 - Math.exp(-dt / 3));
     const storm = Math.min(1, Math.max(0, (this.felt - 0.6) / 0.7)), rough = storm * storm * (3 - 2 * storm);
-    const dark = Math.min(1, Math.max(0, (darkness - 0.35) / 0.55)), night = rough * dark * dark * (3 - 2 * dark);
+    const ease = 1 - Math.exp(-dt / 2);
+    this.gloom = this.gloom < 0 ? gloom : this.gloom + (gloom - this.gloom) * ease;
+    this.rain = this.rain < 0 ? rain : this.rain + (rain - this.rain) * ease;
+    const cloud = this.gloom, dark = Math.min(1, Math.max(0, (darkness - 0.35) / 0.55)), night = cloud * dark * dark * (3 - 2 * dark);
     // A flash, a flicker, then a second, brighter flash, and an afterglow that is longer by night
-    if (rough > 0.4 && time > this.nextStrike) { this.strike = time; this.nextStrike = time + (night > 0.3 ? 2 + Math.random() * 7 : 3 + Math.random() * 12) / rough; }
+    const thunder = Math.sqrt(cloud * this.rain);
+    if (thunder > 0.4 && time > this.nextStrike) { this.strike = time; this.nextStrike = time + (night > 0.3 ? 2 + Math.random() * 7 : 3 + Math.random() * 12) / thunder; }
     if (this.strike > time) this.strike = -99;                   // the clock went back (a new sea)
     const since = time - this.strike, fade = night > 0.3 ? 4.5 : 9;
     this.flash = since < 0.05 ? 0.8 : since < 0.11 ? 0.15 : since < 0.17 ? 1 : since < 1.2 ? Math.exp(-(since - 0.17) * fade) * 0.75 : 0;
@@ -582,7 +607,7 @@ export class View {
     u.uSize.set([this.w, this.h]); u.uScreen.set([this.renderer.width, this.renderer.height]);
     u.uPan.set([panX, panY]); u.uCam.set([wrap(left), wrap(top)]);
     u.uZoom = this.zoom; u.uTime = time; u.uDark = darkness;
-    u.uStorm.set(this.weather); u.uNight = this.night;
+    u.uStorm.set(this.weather); u.uNight = this.night; u.uRain = this.rain;
     // The flames nearest the middle of the screen keep a little light round them in a black storm
     this.lamps.fill(0);
     const cx = this.w / 2, cy = this.h / 2;

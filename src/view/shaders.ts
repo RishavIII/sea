@@ -1,5 +1,7 @@
 import { SWELL_WAVES } from '../sim/sea';
 import { SHALLOW } from '../sim/world';
+// How far up the beach a wave runs, in elevation per sim pixel of crest height: a storm crest reaches half a tile up
+const RUNUP = '0.003';
 // The programs that run on the graphics card.
 
 const HEAD = `#version 300 es
@@ -124,10 +126,12 @@ uniform vec2 uSeaDir;      // the way the biggest waves run
 uniform sampler2D uShelter;
 uniform vec4 uShelterAt;   // where its first tile sits on screen, in pixels, and how many tiles across and down
 uniform vec2 uSurf;        // phase of the breakers coming in to the beaches
-uniform vec4 uBreak;       // height a crest breaks at in open water, the swell's spread σ, how stormy (0..1), how far the spray has flown
+uniform vec4 uBreak;       // height a crest breaks at in open water, the swell's spread σ, how rough the sea is (0..1), how far the spray has flown
+uniform float uGloom;      // storm cloud overhead (0..1), from the Darkness slider: dulls the light and greys the sea
 uniform vec2 uStormAt;     // where the middle of the screen sits, along and across the wind
 uniform vec4 uFoamAt;      // how far the wind has carried the whitecap patches (xy) and the foam lace (zw)
 uniform vec3 uSun;         // the way to the sun (x east, y south, z up)
+uniform float uLevel;      // the sea's level now, tide and surge, as an elevation (see src/sim/sea.ts)
 
 // The swell, as in src/sim/sea.ts: a sum of second-order Stokes waves, each kept at A∞ √r, where r is how
 // much of that wave's open-ocean energy reaches this patch of sea (src/sim/shelter.ts). uShelter holds √r per
@@ -163,7 +167,7 @@ void main() {
   float day = 1.0 - uDark;
   vec3 ambient = mix(vec3(0.15, 0.20, 0.42), vec3(0.82, 0.9, 1.0), day * day);
 
-  float overcast = (1.0 - 0.10 * smoothstep(0.50, 0.66, noise(w / 1024.0 + uDrift).r) * day) * (1.0 - 0.25 * uBreak.z);   // cloud shadows, blown along by the wind, and a storm's gloom
+  float overcast = (1.0 - 0.10 * smoothstep(0.50, 0.66, noise(w / 1024.0 + uDrift).r) * day) * (1.0 - 0.25 * uGloom);   // cloud shadows, blown along by the wind, and a storm's gloom
 
   vec4 stand = texelFetch(uStand, ivec2(p), 0);
   vec3 col;
@@ -193,6 +197,30 @@ void main() {
     col = mix(stand.rgb * light, stand.rgb * 1.02, s.b * (0.9 - 0.3 * day));
     col = mix(col, stand.rgb * sun + stand.rgb * s.b * 0.25, day);
     bloom = s.b * 0.55;
+
+    // ---------- The sea on the beach ----------
+    // Sand is marked with a glow of 1/255. Where its floor lies under the water line, the sea covers it:
+    // the tide and surge set the line, and each wave runs it further up the beach and draws it back.
+    if (abs(s.b * 255.0 - 1.0) < 0.5) {
+      float bed = 0.25 + texture(uField, grid(p)).a * 0.45;
+      if (bed < uLevel + 0.016) {
+        float crest = swell(p * 0.5, p).x;
+        float line = uLevel + ${RUNUP} * max(0.0, crest + 0.4 * uBreak.y);     // run-up: a crest climbs, a trough draws back
+        float d = line - bed;
+        if (d > 0.0) {
+          // A film of water over sand: clear and green-blue, thickening into the lagoon's colour
+          float deep_ = smoothstep(0.0, 0.012, d);
+          vec3 tint = mix(vec3(0.62, 0.94, 0.95), vec3(0.30, 0.74, 0.84), deep_) * mix(vec3(0.35, 0.42, 0.62), sun, day);
+          col = mix(col * vec3(0.78, 0.86, 0.88), tint, 0.35 + 0.4 * deep_);
+          // and white at its leading edge, where the swash froths
+          float froth_ = texelFetch(uNoise, ivec2(mod(floor(w), 256.0)), 0).b;
+          col = mix(col, vec3(0.96, 1.0, 1.0) * mix(0.45, 1.0, day), step(d, 0.0016) * step(0.25, froth_) * 0.85);
+          bloom = 0.0;
+        } else if (d > -0.004) {
+          col *= 0.88;                                                 // sand the last wave has just left, still dark and wet
+        }
+      }
+    }
   } else {
     // ---------- Water ----------
     vec2 cell = 1.0 / uGrid, g = grid(p);
@@ -217,7 +245,7 @@ void main() {
     float froth = texelFetch(uNoise, ivec2(mod(floor(w), 256.0)), 0).b;   // the gaps in the white, one art pixel each like the lace
     // Depth under the swell, in sim pixels, from the smooth sea floor rather than the tiles, so the white never
     // takes the shape of a tile. Inside the lagoon the reef has already taken the waves, and the beach surf does the rest.
-    float bed = 0.25 + field.a * 0.35;                                  // elevation, as in src/sim/world.ts
+    float bed = 0.25 + field.a * 0.45;                                  // elevation, as in src/sim/world.ts
     // Deep water deepens as before; across the shelf the floor climbs steadily, through the depths the tiles had
     // at their middles (7.8 at the shelf's edge, 3.7 mid-shelf, 1.5 at the reef), but without their steps.
     float ground = bed < 0.43 ? 14.0 * pow(1.0 - 1.8 * (bed - 0.25), 1.5)
@@ -398,8 +426,8 @@ void main() {
       s += vec3(0.10, 0.16, 0.13) * crestLit - vec3(0.03, 0.05, 0.04) * trough;
       s = mix(s, white, max(rim * 0.95, foam * 0.85));
       s = mix(s, white, step(0.93, wave.b) * 0.80);                               // a collar where something breaks the surface
-      // A storm turns the sea grey and dark, and covers it in foam
-      s = mix(s, vec3(dot(s, vec3(0.3, 0.5, 0.2))) * vec3(0.72, 0.84, 0.88), storm * 0.45);
+      // Under storm cloud the sea turns grey and dark
+      s = mix(s, vec3(dot(s, vec3(0.3, 0.5, 0.2))) * vec3(0.72, 0.84, 0.88), uGloom * 0.45);
       s = mix(s, white * 0.92, streak * 0.42);
       s = mix(s, white, cap * 0.85);
       s = mix(s, white, spray * 0.8);
@@ -409,7 +437,7 @@ void main() {
       // Single pixels, each on its own beat, so glints never line up into dashes
       float id = texelFetch(uNoise, ivec2(mod(floor(w) * vec2(1.0, 3.0), 256.0)), 0).b;
       float twinkle = step(0.55, fract(id * 31.0 + t * (0.7 + id)));
-      float flash = step(0.978 - 0.008 * id, dot(n, toSun)) * step(0.8, id) * twinkle * (1.0 - 0.85 * storm);
+      float flash = step(0.978 - 0.008 * id, dot(n, toSun)) * step(0.8, id) * twinkle * (1.0 - 0.85 * uGloom);
       s = mix(s, white, min(1.0, flash) * 0.9);
 
       col = mix(col, s * overcast, day);
@@ -470,7 +498,8 @@ uniform vec2 uCam;
 uniform float uZoom;
 uniform float uTime;
 uniform float uDark;
-uniform vec4 uStorm;     // how stormy (0..1), lightning, how far the rain leans, how far it has fallen
+uniform vec4 uStorm;     // storm cloud (0..1), lightning, how far the rain leans, how far it has fallen
+uniform float uRain;     // how hard it rains (0..1)
 uniform float uNight;    // how much the storm has blacked out the night (0..1)
 uniform vec4 uLamps[12]; // flames on screen: x, y, how far around you can see, how bright
 uniform vec4 uTints[12]; // and the colour of their light
@@ -508,11 +537,11 @@ void main() {
   }
   c *= 1.0 - dot(v, v) * edge;
   float near = 0.0, far = 0.0;
-  if (storm > 0.0) {
+  if (uRain > 0.0) {
     // Rain in two sheets, near and far. By night you barely see it, until the lightning or a lamp catches it.
     vec2 px = floor(art) + uCam;
-    near = rain(px, vec2(7.0, 19.0), uStorm.w, uStorm.z, 0.8 * storm);
-    far = rain(px + 3.0, vec2(5.0, 13.0), mod(uStorm.w * 0.65, 3328.0), uStorm.z * 0.8, 0.6 * storm);
+    near = rain(px, vec2(7.0, 19.0), uStorm.w, uStorm.z, 0.8 * uRain);
+    far = rain(px + 3.0, vec2(5.0, 13.0), mod(uStorm.w * 0.65, 3328.0), uStorm.z * 0.8, 0.6 * uRain);
     float seen = 0.08 + 0.92 * day + 0.9 * flash;
     vec3 drop = vec3(0.72, 0.80, 0.88) * min(1.0, 0.2 + 0.8 * seen);
     c = 1.0 - (1.0 - c) * (1.0 - drop * (near * 0.42 + far * 0.2 * (1.0 - near)) * min(1.0, seen));     // screen: a drop only ever lightens
