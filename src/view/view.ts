@@ -182,8 +182,8 @@ export class View {
   }
 
   /** `between`: how far we are from the last update to the next. `steps`: updates since the last frame. */
-  /** `darkness` is night (1 − the Sunniness slider); `gloom` and `rain` are the Darkness and Rain sliders, 0 to 1. */
-  draw(sim: Sim, between: number, dt: number, steps: number, darkness: number, gloom = 0, rain = 0) {
+  /** `darkness` is night (1 − the Sunniness slider); `gloom`, `rain` and `thunder` are their sliders, 0 to 1. */
+  draw(sim: Sim, between: number, dt: number, steps: number, darkness: number, gloom = 0, rain = 0, thunder = 0) {
     const b = sim.boat, prev = sim.prev, time = sim.time + between / 60, { w, h } = this;
     const bx = (prev.x + (b.x - prev.x) * between) * ART, by = (prev.y + (b.y - prev.y) * between) * ART;
     const angle = prev.a + angleBetween(prev.a, b.a) * between, speed = Math.hypot(b.vx, b.vy);
@@ -195,15 +195,24 @@ export class View {
 
     // Everything is drawn relative to the camera. The graphics card only ever
     // sees small numbers, so nothing jitters however far out you sail.
-    // A heavy sea jolts the view, by whole pixels
-    this.shake *= Math.exp(-dt * 7);
-    const jolt = this.shake > 0.5 ? [Math.round((Math.random() - 0.5) * 2 * this.shake), Math.round((Math.random() - 0.5) * 2 * this.shake)] : [0, 0];
+    // A slam's kick springs home: x'' = −ω²x − 2ζωx', about two swings a second, mostly gone after one
+    const k = this.kick, om = Math.PI * 2 * 2.2, zeta = 0.35;
+    for (let i = 0; i < 2; i++) {
+      const h2 = dt / 2;
+      k.vx += (-om * om * k.x - 2 * zeta * om * k.vx) * h2; k.vy += (-om * om * k.y - 2 * zeta * om * k.vy) * h2;
+      k.x += k.vx * h2; k.y += k.vy * h2;
+    }
+    // Thunder's rumble: up to 7 pixels, falling as the 1.5 power of what is left of it, on a smooth wobble
+    this.trauma = Math.max(0, this.trauma - dt / this.rumbleFor);
+    const rumble = 7 * this.trauma * Math.sqrt(this.trauma);
+    const wobble = (s: number) => (Math.sin(time * 7.1 + s) + 0.6 * Math.sin(time * 12.3 + 2.1 * s) + 0.4 * Math.sin(time * 17.9 + 3.7 * s)) / 2;
+    const jolt = [Math.round(k.x + rumble * wobble(1)), Math.round(k.y + rumble * wobble(5))];
     const exactX = this.cam.x - w / 2 + 1 + jolt[0], exactY = this.cam.y - h / 2 + 1 + jolt[1], left = Math.floor(exactX), top = Math.floor(exactY);
     this.lastLeft = left; this.lastTop = top;
     this.boatAt = { x: (bx - exactX) / (w - 2), y: (by - exactY) / (h - 2) };
 
     // The weather comes first: while lightning strikes, the whole scene is lit as if by day
-    this.sky(sim, time, dt, darkness, gloom, rain);
+    this.sky(sim, time, dt, darkness, gloom, rain, thunder);
     darkness *= 1 - this.flash;
     this.sun = 1 - darkness;
     this.empty();
@@ -244,7 +253,13 @@ export class View {
   private brace = 0; private flag = 0;
   // Spray thrown up when the bow buries itself in a sea: positions and speeds in art pixels, z up
   private drops = { x: new Float32Array(400), y: new Float32Array(400), z: new Float32Array(400), vx: new Float32Array(400), vy: new Float32Array(400), vz: new Float32Array(400), n: 0 };
-  private dug = 0; private shake = 0; private slam = 0; private slamAt = { x: 0, y: 0 };
+  private dug = 0; private slam = 0; private slamAt = { x: 0, y: 0 };
+  // The view shakes two ways. A slam throws it along her heading, and it springs home; thunder rumbles it,
+  // smoothly, for as long as the roll lasts. Both by whole pixels.
+  private kick = { x: 0, y: 0, vx: 0, vy: 0 };
+  private trauma = 0; private rumbleFor = 1;
+  private rumbles: { at: number; power: number; long: number }[] = [];
+  private glow = 1;                            // how bright this strike's flash is: far ones are dimmer
   private dot: { big: Art; small: Art } | null = null;
   lastLeft = 0; lastTop = 0;                  // the screen's corner in the world, last frame            // the yards and pennants, which come round slowly
 
@@ -270,7 +285,10 @@ export class View {
     const dig = sim.sea.at(b.x + c * bow, b.y + sn * bow, time)[0] - (r.heave - Math.sin(r.pitch) * bow);
     if (dig > 1.6 && this.dug <= 1.6 && wind.strength > 0.6) {
       const power = Math.min(1, (dig - 1) / 4) * Math.min(1, wind.strength);
-      this.shake = Math.max(this.shake, 1 + 4 * power);
+      // The view is thrown on along her heading as she checks, 2 to 6 pixels, and springs back
+      const throwOn = 40 + 110 * power;
+      this.kick.vx += c * throwOn; this.kick.vy += sn * throwOn;
+      this.trauma = Math.max(this.trauma, 0.25 * power); this.rumbleFor = Math.max(this.rumbleFor, 0.5);
       this.slam = Math.max(this.slam, 0.5 + 0.5 * power);
       const d = this.drops, bx = x + c * bow * ART, by = y + sn * bow * ART;
       this.slamAt = { x: (b.x + c * bow), y: (b.y + sn * bow) };
@@ -556,10 +574,10 @@ export class View {
 
   /**
    * The weather overhead. How rough the sea is comes from the sea itself (the wind, as the waves have caught up
-   * with it), and drives the white water. Storm cloud and rain come from their own sliders, eased so a jump
-   * doesn't snap them. Lightning needs both: a thunderstorm. By night, storm cloud blacks everything out.
+   * with it), and drives the white water. Storm cloud, rain and thunder come from their own sliders, the first
+   * two eased so a jump doesn't snap them. By night, storm cloud blacks everything out.
    */
-  private sky(sim: Sim, time: number, dt: number, darkness: number, gloom: number, rain: number) {
+  private sky(sim: Sim, time: number, dt: number, darkness: number, gloom: number, rain: number, thunder: number) {
     const felt = sim.sea.state(time).strength;
     if (this.felt < 0) this.felt = felt;
     this.felt += (felt - this.felt) * (1 - Math.exp(-dt / 3));
@@ -569,11 +587,25 @@ export class View {
     this.rain = this.rain < 0 ? rain : this.rain + (rain - this.rain) * ease;
     const cloud = this.gloom, dark = Math.min(1, Math.max(0, (darkness - 0.35) / 0.55)), night = cloud * dark * dark * (3 - 2 * dark);
     // A flash, a flicker, then a second, brighter flash, and an afterglow that is longer by night
-    const thunder = Math.sqrt(cloud * this.rain);
-    if (thunder > 0.4 && time > this.nextStrike) { this.strike = time; this.nextStrike = time + (night > 0.3 ? 2 + Math.random() * 7 : 3 + Math.random() * 12) / thunder; }
-    if (this.strike > time) this.strike = -99;                   // the clock went back (a new sea)
+    // Each strike is somewhere between a quarter of a kilometre and three away. Its light is here at once;
+    // its sound comes at 343 m/s, so about three seconds later for every kilometre: a crack and a hard shake
+    // close by, a long low roll from far off. Far strikes flash dimmer.
+    if (thunder > 0.02 && time > this.nextStrike) {
+      const km = 0.25 + 2.75 * Math.random();
+      this.strike = time; this.glow = Math.min(1, 1.15 - 0.25 * km);
+      this.rumbles.push({ at: time + km * 1000 / 343, power: Math.max(0.3, Math.min(1, 1.15 - 0.33 * km)), long: 0.6 + 0.9 * km });
+      this.nextStrike = time + (night > 0.3 ? 2 + Math.random() * 7 : 3 + Math.random() * 12) / thunder;
+    }
+    if (this.strike > time) { this.strike = -99; this.rumbles = []; }   // the clock went back (a new sea)
+    if (thunder <= 0.02) this.nextStrike = Math.min(this.nextStrike, time + 1);   // turned on again, it soon strikes
+    for (let i = this.rumbles.length - 1; i >= 0; i--) {
+      const r = this.rumbles[i];
+      if (r.at > time) continue;
+      if (r.power >= this.trauma) { this.trauma = r.power; this.rumbleFor = r.long; }
+      this.rumbles.splice(i, 1);
+    }
     const since = time - this.strike, fade = night > 0.3 ? 4.5 : 9;
-    this.flash = since < 0.05 ? 0.8 : since < 0.11 ? 0.15 : since < 0.17 ? 1 : since < 1.2 ? Math.exp(-(since - 0.17) * fade) * 0.75 : 0;
+    this.flash = this.glow * (since < 0.05 ? 0.8 : since < 0.11 ? 0.15 : since < 0.17 ? 1 : since < 1.2 ? Math.exp(-(since - 0.17) * fade) * 0.75 : 0);
     this.rough = rough; this.night = night;
   }
 
