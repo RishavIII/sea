@@ -3,6 +3,7 @@
 // filled in from the seed the first time anyone looks at them.
 
 import { Ground, objectId, rockNumber, ROCKS } from './tiles';
+import { trade } from './sea';
 
 export const TILE = 8;          // sim pixels per tile
 export const FOOT = 0.72;       // how far down its tile an object stands
@@ -16,9 +17,12 @@ const GRASS = 0.69, HILL = 0.765;
 export const CELL = 320;
 const CHANCE = 0.5, R_MIN = 60, R_MAX = 170, STRETCH = 2.2;   // a chain can be up to STRETCH times longer than it is wide
 const FLOOR = 0.2;              // the open sea floor, well below SHELF
-// A beach runs inland from the waterline to where the waves stop, a distance that wanders slowly along the coast.
-// Low ground within that distance is sand; hills meet the sea as cliffs.
-const BEACH_MIN = 2, BEACH_MAX = 4;
+// Coasts are shaped by the trade wind. A coast's exposure is how far open water runs upwind of it,
+// from 0 (sheltered: land just upwind) to 1 (open sea for FETCH tiles or more).
+// Sheltered coasts get wide beaches (up to BEACH tiles inland) and sandbars out over the shallowest water;
+// exposed ones get stretches of low rocky cliff where the beach would be, and rocks in the shallows.
+const BEACH = 6, FETCH = 24, SHELTER = 6, SANDBAR = 0.035, CLIFF = 0.62;
+const UPWIND = [1, 2, 3, 5, 7, 10, 14, 19, 25, 32];          // tiles out along the wind at which to look for land
 const MAX_CHUNKS = 1024;
 const OFFSET = 2 ** 24;         // keeps chunk keys positive
 const REACH = 4;                // a changed tile can affect how tiles this far away look
@@ -29,7 +33,31 @@ export class World {
   private chunks = new Map<number, Chunk>();
   private versions = new Map<number, number>();
 
-  constructor(readonly seed: number) {}
+  /** Directions to look upwind: straight up the trade wind and either side of it, since it swings about. */
+  private upwind: [number, number][];
+
+  constructor(readonly seed: number) {
+    // Rounded to 1/1024, so a last-digit difference in cos or sin between machines can never move a tile
+    const a = trade(seed), r = (v: number) => Math.round(v * 1024) / 1024, ux = -Math.cos(a), uy = -Math.sin(a);
+    const c = 0.9004471, s = 0.4349655;                          // cos and sin of 0.45 rad
+    this.upwind = [[ux, uy], [ux * c - uy * s, ux * s + uy * c], [ux * c + uy * s, -ux * s + uy * c]].map(([x, y]) => [r(x), r(y)] as [number, number]);
+  }
+
+  /** How exposed a tile is to the trade wind's sea, 0 to 1, averaged over the three directions the wind mostly
+   *  comes from. Walking upwind, first across L tiles of the tile's own land, then over F tiles of open water
+   *  to the next land: x = min(1, F / FETCH) · e^(−L / SHELTER). Its own island shelters a tile as much as another one does. */
+  exposure(tx: number, ty: number): number {
+    let sum = 0;
+    for (const [ux, uy] of this.upwind) {
+      let land = 0;
+      while (land < SHELTER * 3 && this.elevation(tx + Math.round(ux * land), ty + Math.round(uy * land)) > LAND) land++;
+      if (land >= SHELTER * 3) continue;                         // deep inland: no sea reaches it from here
+      let open = UPWIND[UPWIND.length - 1];
+      for (const d of UPWIND) if (this.elevation(tx + Math.round(ux * (land + d)), ty + Math.round(uy * (land + d))) > LAND) { open = d; break; }
+      sum += Math.min(1, open / FETCH) * Math.exp(-Math.max(0, land - 1) / SHELTER);
+    }
+    return sum / this.upwind.length;
+  }
 
   // ---------- Reading and changing tiles ----------
   ground(tx: number, ty: number): Ground {
@@ -81,46 +109,64 @@ export class World {
       if (this.chunks.size >= MAX_CHUNKS) for (const [old, v] of this.chunks) if (!v.edited) this.chunks.delete(old);
       c = { ground: new Uint8Array(CHUNK * CHUNK), object: new Uint8Array(CHUNK * CHUNK), edited: false };
       // Heights for the chunk and a beach's width all round it, so every tile can see the water near it
-      const B = BEACH_MAX + 1, n = CHUNK + 2 * B, height = new Float32Array(n * n), reach = new Float32Array(n * n);
+      const B = BEACH + 1, n = CHUNK + 2 * B, height = new Float32Array(n * n), reach = new Float32Array(n * n);
       let any = false;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const tx = cx * CHUNK + i - B, ty = cy * CHUNK + j - B, m = this.archipelago(tx, ty);
         height[j * n + i] = this.raise(tx, ty, m); reach[j * n + i] = m;
         if (m > 0) any = true;
       }
-      // Grass is low ground that stays grass after the beach: the water further off than this stretch of coast's beach width
-      const green = (i: number, j: number) => {
-        const at = (j + B) * n + i + B, e = height[at];
-        if (e <= GRASS || e > HILL) return false;
-        const tx = cx * CHUNK + i, ty = cy * CHUNK + j;
-        const w = BEACH_MIN + (BEACH_MAX - BEACH_MIN) * this.noise(tx / 18, ty / 18, 81), r = Math.ceil(w), w2 = w * w;
-        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
-          if (dx * dx + dy * dy <= w2 && height[at + dy * n + dx] <= LAND) return false;
-        return true;
+      // What the coast makes of the ground, for the chunk and one tile round it (so grass can count its neighbours).
+      // Exposure is only worked out near the waterline, where it matters.
+      const row = CHUNK + 2, shore = new Uint8Array(row * row), open = new Float32Array(row * row).fill(-1);
+      const exposed = (i: number, j: number) => {
+        const k = (j + 1) * row + i + 1;
+        if (open[k] < 0) open[k] = this.exposure(cx * CHUNK + i, cy * CHUNK + j);
+        return open[k];
       };
-      // Worked out for the chunk and one tile round it, so a tile can count its grassy neighbours
-      const lawn = new Uint8Array((CHUNK + 2) * (CHUNK + 2));
-      if (any) for (let j = -1; j <= CHUNK; j++) for (let i = -1; i <= CHUNK; i++) lawn[(j + 1) * (CHUNK + 2) + i + 1] = green(i, j) ? 1 : 0;
+      const shape = (i: number, j: number): Ground => {
+        const at = (j + B) * n + i + B, e = height[at], tx = cx * CHUNK + i, ty = cy * CHUNK + j;
+        const plain = e > HILL ? Ground.Hill : e > GRASS ? Ground.Grass : e > LAND ? Ground.Sand : e > SHALLOW ? Ground.Shallow : e > SHELF ? Ground.Shelf : Ground.Deep;
+        if (!any || plain === Ground.Hill || e <= LAND - SANDBAR) return plain;
+        const x = exposed(i, j);
+        // Cliffs come in stretches, not single tiles: the exposure is nudged by a slow noise before the cut
+        const cliff = x + 0.24 * (this.noise(tx / 10, ty / 10, 83) - 0.5) > CLIFF;
+        if (e <= LAND) return e > LAND - SANDBAR * (1 - x) * (1 - x) ? Ground.Sand : plain;      // a sandbar in the lee
+        if (plain === Ground.Sand) return cliff ? Ground.Grass : Ground.Sand;
+        if (cliff) return Ground.Grass;
+        // Low ground within the beach's width of the water is sand; the width shrinks as the coast gets rougher
+        const w = BEACH * Math.pow(1 - x, 1.2) * (0.75 + 0.5 * this.noise(tx / 18, ty / 18, 81)), r = Math.ceil(w), w2 = w * w;
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+          if (dx * dx + dy * dy <= w2 && height[at + dy * n + dx] <= LAND) return Ground.Sand;
+        return Ground.Grass;
+      };
+      if (any) for (let j = -1; j <= CHUNK; j++) for (let i = -1; i <= CHUNK; i++) shore[(j + 1) * row + i + 1] = shape(i, j);
       for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
-        const tx = cx * CHUNK + i, ty = cy * CHUNK + j, at = (j + B) * n + i + B, e = height[at], m = reach[at];
-        let ground = e > HILL ? Ground.Hill : e > GRASS ? Ground.Grass : e > LAND ? Ground.Sand : e > SHALLOW ? Ground.Shallow : e > SHELF ? Ground.Shelf : Ground.Deep;
+        const tx = cx * CHUNK + i, ty = cy * CHUNK + j, at = (j + B) * n + i + B, e = height[at], m = reach[at], k = (j + 1) * row + i + 1;
+        let ground = any ? shore[k] as Ground : e > SHELF ? Ground.Shelf : Ground.Deep;
         if (ground === Ground.Grass) {
           // Grass needs a patch to grow in: a tile with fewer than 3 grassy neighbours is just more beach
-          const k = (j + 1) * (CHUNK + 2) + i + 1, row = CHUNK + 2;
-          const around = lawn[k - row - 1] + lawn[k - row] + lawn[k - row + 1] + lawn[k - 1] + lawn[k + 1] + lawn[k + row - 1] + lawn[k + row] + lawn[k + row + 1];
-          if (!lawn[k] || around < 3) ground = Ground.Sand;
+          let around = 0;
+          for (const d of [-row - 1, -row, -row + 1, -1, 1, row - 1, row, row + 1]) if (shore[k + d] >= Ground.Grass) around++;
+          if (around < 3) ground = Ground.Sand;
         }
+        // Rocks gather just off the rough side's shore, where the open sea breaks on it
+        let coastal = false;
+        if (m > 0.15 && (ground === Ground.Shallow || ground === Ground.Shelf))
+          for (let dy = -2; dy <= 2 && !coastal; dy++) for (let dx = -2; dx <= 2; dx++) if (height[at + dy * n + dx] > LAND) { coastal = true; break; }
+        const rough = coastal ? exposed(i, j) : 0;
         c.ground[j * CHUNK + i] = ground;
-        c.object[j * CHUNK + i] = this.grow(tx, ty, e, ground, m);
+        c.object[j * CHUNK + i] = this.grow(tx, ty, e, ground, m, rough);
       }
       this.chunks.set(k, c);
     }
     return c;
   }
 
-  private grow(tx: number, ty: number, e: number, ground: Ground, m: number): number {
+  private grow(tx: number, ty: number, e: number, ground: Ground, m: number, rough: number): number {
     const roll = this.hash(tx, ty, 7), pick = this.hash(tx, ty, 23), one = (name: string, n: number) => objectId(name + '_' + Math.floor(pick * n));
-    if (ground <= Ground.Shallow) return roll > 0.996 && m > 0.15 ? one('rock', 4) : 0;   // rocks keep to the archipelagos too
+    // Rocks keep to the archipelagos, and crowd the shallows where the open sea breaks on them
+    if (ground <= Ground.Shallow) return m > 0.15 && roll > 0.997 - 0.06 * rough * rough * rough ? one('rock', 4) : 0;
 
     // Palms keep a little distance from each other: loose along the beach, thicker inland
     const grove = this.noise(tx / 7, ty / 7, 43);

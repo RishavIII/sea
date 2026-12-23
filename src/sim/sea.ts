@@ -31,6 +31,19 @@ export interface Wind {
   strength: number;
 }
 
+const generator = (seed: number) => {
+  let s = (seed * 2654435761) | 0;
+  return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+};
+
+/** The trade wind: the way the wind blows toward on average, as an angle. It swings about this
+ *  (by up to ±0.85 rad) but always comes back, so islands are shaped by it. Shared with the world. */
+export function trade(seed: number): number {
+  const rnd = generator(seed);
+  rnd();                                            // the same draws, in the same order, as the Sea below
+  return rnd() * TAU;
+}
+
 export class Sea {
   /** From the Wind slider: 0 stills the air, 1 is as nature made it, 2 a gale, 3 a storm. */
   scale = 1;
@@ -53,8 +66,7 @@ export class Sea {
   private ampAt = NaN;
 
   constructor(seed: number) {
-    let s = (seed * 2654435761) | 0;
-    const rnd = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const rnd = generator(seed);
     const sine = (a: number, period: number): Sine => ({ a, w: TAU / period, p: rnd() * TAU });
     this.base = 0.4 + rnd() * 0.1;
     this.from = rnd() * TAU;

@@ -46,6 +46,27 @@ test('islands come in clusters, not scattered evenly', () => {
   }
 });
 
+test('the trade wind shapes the coasts: beaches in the lee, cliffs and rocks to windward', () => {
+  for (const seed of [1219, 77, 4242]) {
+    const w = new World(seed), sand = [0, 0], land = [0, 0], rocks = [0, 0], water = [0, 0];
+    for (let y = -150; y < 150; y++) for (let x = -150; x < 150; x++) {
+      const g = w.ground(x, y);
+      // Coast: land next to water, or water next to land
+      let edge = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ((w.ground(x + dx, y + dy) >= Ground.Sand) !== (g >= Ground.Sand)) edge = true;
+      if (!edge) continue;
+      const e = w.exposure(x, y), side = e < 0.25 ? 0 : e > 0.75 ? 1 : -1;
+      if (side < 0) continue;
+      if (g >= Ground.Sand) { land[side]++; if (g === Ground.Sand) sand[side]++; }
+      else { water[side]++; if (w.object(x, y) && OBJECTS[w.object(x, y)].startsWith('rock')) rocks[side]++; }
+    }
+    const lee = sand[0] / land[0], weather = sand[1] / land[1];
+    console.log(`seed ${seed}: sand on sheltered coasts ${(lee * 100).toFixed(0)}%, on exposed ${(weather * 100).toFixed(0)}%; rocks per coastal water tile ${(rocks[0] / water[0]).toFixed(3)} vs ${(rocks[1] / water[1]).toFixed(3)}`);
+    expect(lee).toBeGreaterThan(weather + 0.25);
+    expect(rocks[1] / water[1]).toBeGreaterThan(3 * rocks[0] / water[0]);
+  }
+});
+
 test('you always set out among islands', () => {
   for (let seed = 0; seed < 30; seed++) {
     const s = new Sim(seed), tx = Math.floor(s.boat.x / TILE), ty = Math.floor(s.boat.y / TILE);
