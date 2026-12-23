@@ -1,4 +1,5 @@
 import { SWELL_WAVES } from '../sim/sea';
+import { SHALLOW } from '../sim/world';
 // The programs that run on the graphics card.
 
 const HEAD = `#version 300 es
@@ -213,10 +214,16 @@ void main() {
     // whitecaps: uBreak.x is the height only that share of the surface rises above. Over shallower
     // ground a wave goes over sooner, once it is taller than about 0.78 of the depth.
     float storm = uBreak.z;
-    float froth = texelFetch(uNoise, ivec2(mod(floor(w / 2.0), 256.0)), 0).b;
-    // Rough depth under the swell, in sim pixels. Inside the lagoon the reef has already taken the waves, and the beach surf does the rest.
-    float ground = field.g > 0.8 ? 1e3 : 14.0 * pow(1.0 - field.g, 1.5);
-    float over = sw.x - min(uBreak.x, 0.39 * ground + 0.3);             // how far this crest is past breaking
+    float froth = texelFetch(uNoise, ivec2(mod(floor(w), 256.0)), 0).b;   // the gaps in the white, one art pixel each like the lace
+    // Depth under the swell, in sim pixels, from the smooth sea floor rather than the tiles, so the white never
+    // takes the shape of a tile. Inside the lagoon the reef has already taken the waves, and the beach surf does the rest.
+    float bed = 0.25 + field.a * 0.35;                                  // elevation, as in src/sim/world.ts
+    // Deep water deepens as before; across the shelf the floor climbs steadily, through the depths the tiles had
+    // at their middles (7.8 at the shelf's edge, 3.7 mid-shelf, 1.5 at the reef), but without their steps.
+    float ground = bed < 0.43 ? 14.0 * pow(1.0 - 1.8 * (bed - 0.25), 1.5)
+                 : max(1.5, bed < 0.49 ? mix(7.8, 3.7, (bed - 0.43) / 0.06) : mix(3.7, 1.5, (bed - 0.49) / 0.06));
+    float open_ = 1.0 - smoothstep(${SHALLOW} - 0.005, ${SHALLOW} + 0.025, bed);   // fades out across the reef line
+    float over = sw.x - min(uBreak.x, mix(1e3, 0.39 * ground + 0.3, open_));   // how far this crest is past breaking
     // Only stretches of a crest go over at once, so the white comes in patches that drift with the wind
     float stretch = noise((w + uFoamAt.xy) / 52.0 + vec2(t * 0.01, 0.0)).a;
     over += (stretch - 0.5) * 2.4 * uBreak.y;                         // moves the white about without adding to it

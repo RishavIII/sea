@@ -173,6 +173,7 @@ export class View {
     const { w, h } = this, gw = Math.ceil(w / 2) + EDGE * 2, gh = Math.ceil(h / 2) + EDGE * 2;
     this.under = make(w, h); this.life = make(w, h); this.mirror = make(w, h); this.stand = make(w, h); this.surface = make(w, h);
     this.field = make(gw, gh, true); this.scene = make(w, h, true);
+    this.fieldPool.blendMode = 'none';               // the field's alpha is data (the sea floor's height), so it is copied, not blended
     this.near = [make(w / 4, h / 4, true), make(w / 4, h / 4, true)];
     this.far = [make(w / 16, h / 16, true), make(w / 16, h / 16, true)];
     this.waves = [make(gw, gh, true, true), make(gw, gh, true, true)];

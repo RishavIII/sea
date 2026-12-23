@@ -159,7 +159,8 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
   };
 }
 
-/** What the water shader needs, one pixel per sim pixel. Red: distance to shore. Green: how near the surface the sea floor is. Blue: 1 on land and rocks, and up to 0.4 right beside a rock. */
+/** What the water shader needs, one pixel per sim pixel. Red: distance to shore. Green: how near the surface the sea floor is, as the tiles draw it.
+ *  Blue: 1 on land and rocks, and up to 0.4 right beside a rock. Alpha: the sea floor's real, smooth height, which the waves feel. */
 function fieldTexture(world: World, cx: number, cy: number): Texture {
   const far = 4, wide = CHUNK + far * 2, size = wide * TILE, side = CHUNK * TILE;
   const d = new Float32Array(size * size), out = new Uint8Array(side * side * 4), kind = new Uint8Array(wide * wide);
@@ -172,13 +173,19 @@ function fieldTexture(world: World, cx: number, cy: number): Texture {
     const e = world.elevation(cx * CHUNK + k % (CHUNK + 2) - 1, cy * CHUNK + Math.floor(k / (CHUNK + 2)) - 1);
     return Math.max(0, Math.min(1, (e - 0.25) / (SHELF - 0.25)));
   });
+  // The floor itself rises smoothly, whatever tile it is drawn as: elevation 0.25 to 0.60, read back by the shader
+  const bed = Array.from({ length: (CHUNK + 2) ** 2 }, (_, k) => {
+    const e = world.elevation(cx * CHUNK + k % (CHUNK + 2) - 1, cy * CHUNK + Math.floor(k / (CHUNK + 2)) - 1);
+    return Math.max(0, Math.min(1, (e - 0.25) / 0.35));
+  });
   for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
     const y = j + far * TILE, x = i + far * TILE, o = (j * side + i) * 4, k = kind[(y >> 3) * wide + (x >> 3)];
     out[o] = Math.min(255, Math.sqrt(d[y * size + x]) / (far * TILE) * 255);
     const u = (i + 0.5) / TILE + 0.5, v2 = (j + 0.5) / TILE + 0.5, a = Math.floor(u), b = Math.floor(v2), f = u - a, g = v2 - b, at = b * (CHUNK + 2) + a;
     const depth = (shelf[at] * (1 - f) + shelf[at + 1] * f) * (1 - g) + (shelf[at + CHUNK + 2] * (1 - f) + shelf[at + CHUNK + 3] * f) * g;
     out[o + 1] = k >= Ground.Shallow ? 255 : k === Ground.Shelf ? 150 : depth * 92;
-    out[o + 2] = k >= Ground.Sand ? 255 : 0; out[o + 3] = 255;
+    out[o + 2] = k >= Ground.Sand ? 255 : 0;
+    out[o + 3] = Math.round(((bed[at] * (1 - f) + bed[at + 1] * f) * (1 - g) + (bed[at + CHUNK + 2] * (1 - f) + bed[at + CHUNK + 3] * f) * g) * 255);
   }
   for (let j = 0; j < wide; j++) for (let i = 0; i < wide; i++) {
     const rock = kind[j * wide + i] <= Ground.Shallow ? rockNumber(world.object(cx * CHUNK + i - far, cy * CHUNK + j - far)) : -1;
