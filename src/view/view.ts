@@ -119,7 +119,7 @@ export class View {
     this.brightPass = new Pass(BRIGHT, { uFrom: none }, { uStep: two() });
     this.blurPass = new Pass(BLUR, { uFrom: none }, { uStep: two() });
     this.finalPass = new Pass(FINAL, { uScene: none, uNear: none, uFar: none, uNoise: n }, {
-      uSize: two(), uScreen: two(), uPan: two(), uCam: two(), uZoom: one(), uTime: one(), uDark: one(), uStorm: { value: new Float32Array(4), type: v4 }, uNight: one(), uRain: one(), uLamps: { value: this.lamps, type: v4, size: LAMPS }, uTints: { value: this.tints, type: v4, size: LAMPS } }, true);
+      uSize: two(), uScreen: two(), uPan: two(), uCam: two(), uZoom: one(), uTime: one(), uDark: one(), uDrift: two(), uStorm: { value: new Float32Array(4), type: v4 }, uNight: one(), uRain: one(), uLamps: { value: this.lamps, type: v4, size: LAMPS }, uTints: { value: this.tints, type: v4, size: LAMPS } }, true);
 
     this.underRoot.addChild(this.underPool, this.beast.shadow);
     this.lifeRoot.addChild(this.beast.skin, this.lifePool);       // small fish pass over the creature
@@ -638,7 +638,7 @@ export class View {
     const u = this.finalPass.set;
     u.uSize.set([this.w, this.h]); u.uScreen.set([this.renderer.width, this.renderer.height]);
     u.uPan.set([panX, panY]); u.uCam.set([wrap(left), wrap(top)]);
-    u.uZoom = this.zoom; u.uTime = time; u.uDark = darkness;
+    u.uZoom = this.zoom; u.uTime = time; u.uDark = darkness; u.uDrift.set([this.drift.x, this.drift.y]);
     u.uStorm.set(this.weather); u.uNight = this.night; u.uRain = this.rain;
     // The flames nearest the middle of the screen keep a little light round them in a black storm
     this.lamps.fill(0);

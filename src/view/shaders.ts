@@ -167,7 +167,10 @@ void main() {
   float day = 1.0 - uDark;
   vec3 ambient = mix(vec3(0.15, 0.20, 0.42), vec3(0.82, 0.9, 1.0), day * day);
 
-  float overcast = (1.0 - 0.10 * smoothstep(0.50, 0.66, noise(w / 1024.0 + uDrift).r) * day) * (1.0 - 0.25 * uGloom);   // cloud shadows, blown along by the wind, and a storm's gloom
+  // The clouds: one field, blown along by the wind. Where it is high a cloud's shadow falls (by day); where it is
+  // low the sky is clear, and the sun, or by night the moon, reaches the water. Storm cloud covers it all.
+  float sky_ = noise(w / 1024.0 + uDrift).r, cover = smoothstep(0.50, 0.66, sky_), clear_ = smoothstep(0.50, 0.24, sky_);
+  float overcast = (1.0 - 0.10 * cover * day) * (1.0 - 0.25 * uGloom);   // cloud shadows, and a storm's gloom
 
   vec4 stand = texelFetch(uStand, ivec2(p), 0);
   vec3 col;
@@ -271,13 +274,12 @@ void main() {
 
     float shallow = max(exp(-shore / 19.0) * 0.8, step(0.9, field.g) * 0.62);
 
-    float cloud = noise(w / 1024.0 + uDrift * 0.3).r;
-    float patch_ = smoothstep(0.50, 0.76, cloud);
+    float patch_ = clear_ * (1.0 - uGloom);                         // light on the water through a gap in the clouds
     float hush = noise(w / 512.0 - t * 0.002).a;
 
     // Body colour: near black, with slow drifts of indigo, turning teal at the shore
     vec3 deep = vec3(0.010, 0.016, 0.070) + vec3(0.006, 0.012, 0.045) * hush;
-    deep += vec3(0.060, 0.065, 0.330) * patch_;
+    deep += mix(vec3(0.020, 0.026, 0.075), vec3(0.060, 0.065, 0.330), day) * patch_;   // sunlit by day; by night only a dim moonlit sheen
     deep = mix(deep, vec3(0.012, 0.150, 0.330), shallow * 0.85);
     col = deep * mix(1.0, 2.6, day);
     col += vec3(0.03, 0.12, 0.26) * day * day;
@@ -325,7 +327,7 @@ void main() {
     // A web of light across the surface
     float lines = smoothstep(0.052, 0.034, web(w + tilt * 30.0, t));
     lines *= smoothstep(0.50, 0.56, noise(w / 128.0 + vec2(-t * 0.01, t * 0.008)).a);
-    float bright = 0.035 + patch_ * 0.20 + shallow * 0.36 + min(0.30, dot(light, vec3(0.22)));
+    float bright = 0.035 + patch_ * mix(0.07, 0.20, day) + shallow * 0.36 + min(0.30, dot(light, vec3(0.22)));
     col += lines * bright * mix(vec3(0.10, 0.42, 0.95), vec3(0.55, 0.85, 1.0), shallow * 0.5);
 
     // Reflections, shaken sideways by the ripples
@@ -499,6 +501,7 @@ uniform float uZoom;
 uniform float uTime;
 uniform float uDark;
 uniform vec4 uStorm;     // storm cloud (0..1), lightning, how far the rain leans, how far it has fallen
+uniform vec2 uDrift;     // how far the clouds have blown, as in the scene
 uniform float uRain;     // how hard it rains (0..1)
 uniform float uNight;    // how much the storm has blacked out the night (0..1)
 uniform vec4 uLamps[12]; // flames on screen: x, y, how far around you can see, how bright
@@ -519,11 +522,14 @@ void main() {
   vec3 halo = texture(uNear, uv).rgb * 0.5 + texture(uFar, uv).rgb * 1.15;
   c += halo;
 
-  // Faint shafts of moonlight
-  float x = (art.x + uCam.x + art.y * 0.10) / 1024.0;
+  // Faint shafts of moonlight, where it comes down through a gap in the clouds. Fixed to the world, so they
+  // stay put as you sail, and gone under storm cloud.
+  vec2 wf = art + uCam;
+  float x = (wf.x + wf.y * 0.10) / 1024.0;
   float beam = smoothstep(0.60, 0.80, texture(uNoise, vec2(x * 2.0, uTime * 0.004)).r)
              + smoothstep(0.62, 0.80, texture(uNoise, vec2(x * 3.0 + 0.4, 0.5 - uTime * 0.005)).a) * 0.6;
-  c += vec3(0.10, 0.13, 0.26) * beam * 0.32 * (0.5 + 0.5 * vUv.y) * uDark;
+  float gap = smoothstep(0.50, 0.24, texture(uNoise, wf / 1024.0 + uDrift).r);
+  c += vec3(0.10, 0.13, 0.26) * beam * gap * 0.36 * (1.0 - uStorm.x) * uDark;
 
   vec2 v = vUv - 0.5;
   // ---------- Storm ----------
