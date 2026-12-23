@@ -5,25 +5,53 @@ import { expect, test } from 'vitest';
 import { Sim } from '../src/sim/sim';
 import { SEGMENTS, spike, SPIKES } from '../src/sim/beast';
 import { Ground, objectId, OBJECTS } from '../src/sim/tiles';
-import { CHUNK, LAND, TILE, World } from '../src/sim/world';
+import { CHUNK, TILE, World } from '../src/sim/world';
 import { decorate, route } from '../src/view/decor';
 import { ART } from '../src/view/land';
-
-// The first prototype's own terrain code, run as it was written
-const html = readFileSync(new URL('./prototype.html', import.meta.url), 'utf8');
-const terrain = html.slice(html.indexOf('function hash('), html.indexOf('function start('));
-const original = (seed: number) => new Function('seed',
-  `const T = 8, LAND = 0.645; let cache = new Map(); ${terrain} return { hash, elevation };`)(seed);
 
 const tune = { speed: 72, glide: 4 };
 const wander = (i: number) => { const a = Math.sin(i / 97) * 4 + i / 600; return { x: Math.cos(a), y: Math.sin(a) }; };
 
-test('islands are exactly the prototype\'s, even a million blocks out', () => {
+// A window of the world, read every `step` tiles
+const window = (w: World, x0: number, y0: number, size: number, step: number) => {
+  const tiles: { x: number; y: number; g: Ground }[] = [];
+  for (let y = 0; y < size; y += step) for (let x = 0; x < size; x += step) tiles.push({ x: x0 + x, y: y0 + y, g: w.ground(x0 + x, y0 + y) });
+  return tiles;
+};
+
+test('the world is open sea, with islands only in archipelagos, here and a million blocks out', () => {
+  for (const seed of [1219, 7, 999999]) for (const far of [0, -1_000_000, 1_000_000]) {
+    const w = new World(seed), tiles = window(w, far - 900, far - 900, 1800, 3);
+    const land = tiles.filter(t => t.g >= Ground.Sand), deep = tiles.filter(t => t.g === Ground.Deep);
+    expect(land.length / tiles.length).toBeGreaterThan(0.003);
+    expect(land.length / tiles.length).toBeLessThan(0.05);
+    expect(deep.length / tiles.length).toBeGreaterThan(0.85);
+    for (const t of land) expect(w.archipelago(t.x, t.y)).toBeGreaterThan(0);
+  }
+});
+
+test('islands come in clusters, not scattered evenly', () => {
   for (const seed of [1219, 7, 999999]) {
-    const a = original(seed), b = new World(seed);
-    for (const far of [0, -1_000_000, 1_000_000])
-      for (let y = -60; y < 60; y++) for (let x = -60; x < 60; x++)
-        if ((a.elevation(far + x, y - far) > LAND) !== (b.ground(far + x, y - far) >= Ground.Sand)) throw new Error(`${seed} ${far + x},${y - far}`);
+    // Land counted in 60 × 60 tile blocks. Spread evenly, the counts would barely vary from block to block
+    // (variance about equal to the mean); clustered, most blocks hold none and a few hold a great deal.
+    const w = new World(seed), B = 60, per = 20, counts: number[] = [];
+    for (let by = 0; by < per; by++) for (let bx = 0; bx < per; bx++) {
+      let n = 0;
+      for (let y = 0; y < B; y += 2) for (let x = 0; x < B; x += 2) if (w.ground(bx * B + x - 600, by * B + y - 600) >= Ground.Sand) n++;
+      counts.push(n);
+    }
+    const mean = counts.reduce((a, b) => a + b) / counts.length, variance = counts.reduce((a, b) => a + (b - mean) ** 2, 0) / counts.length;
+    expect(counts.filter(n => n > 0).length / counts.length).toBeLessThan(0.35);
+    expect(variance / mean).toBeGreaterThan(20);
+  }
+});
+
+test('you always set out among islands', () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const s = new Sim(seed), tx = Math.floor(s.boat.x / TILE), ty = Math.floor(s.boat.y / TILE);
+    let near = false;
+    for (let y = -60; y <= 60 && !near; y += 2) for (let x = -60; x <= 60 && !near; x += 2) if (s.world.isLand((tx + x) * TILE, (ty + y) * TILE)) near = true;
+    expect(near).toBe(true);
   }
 });
 

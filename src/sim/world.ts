@@ -11,6 +11,11 @@ export const LAND = 0.645;      // lower = more land, higher = more ocean
 export const SHALLOW = 0.53;     // lower = wider lagoons
 export const SHELF = 0.45;       // where the deep ocean starts to rise toward them
 const GRASS = 0.69, HILL = 0.765;
+// The world is open sea. Islands only rise in archipelagos: one per CELL × CELL tiles at most,
+// with this chance, between R_MIN and R_MAX tiles across from middle to edge.
+export const CELL = 320;
+const CHANCE = 0.5, R_MIN = 60, R_MAX = 170, STRETCH = 2.2;   // a chain can be up to STRETCH times longer than it is wide
+const FLOOR = 0.2;              // the open sea floor, well below SHELF
 const MAX_CHUNKS = 1024;
 const OFFSET = 2 ** 24;         // keeps chunk keys positive
 const REACH = 4;                // a changed tile can affect how tiles this far away look
@@ -73,19 +78,19 @@ export class World {
       if (this.chunks.size >= MAX_CHUNKS) for (const [old, v] of this.chunks) if (!v.edited) this.chunks.delete(old);
       c = { ground: new Uint8Array(CHUNK * CHUNK), object: new Uint8Array(CHUNK * CHUNK), edited: false };
       for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
-        const tx = cx * CHUNK + i, ty = cy * CHUNK + j, e = this.elevation(tx, ty);
+        const tx = cx * CHUNK + i, ty = cy * CHUNK + j, m = this.archipelago(tx, ty), e = this.raise(tx, ty, m);
         const ground = e > HILL ? Ground.Hill : e > GRASS ? Ground.Grass : e > LAND ? Ground.Sand : e > SHALLOW ? Ground.Shallow : e > SHELF ? Ground.Shelf : Ground.Deep;
         c.ground[j * CHUNK + i] = ground;
-        c.object[j * CHUNK + i] = this.grow(tx, ty, e, ground);
+        c.object[j * CHUNK + i] = this.grow(tx, ty, e, ground, m);
       }
       this.chunks.set(k, c);
     }
     return c;
   }
 
-  private grow(tx: number, ty: number, e: number, ground: Ground): number {
+  private grow(tx: number, ty: number, e: number, ground: Ground, m: number): number {
     const roll = this.hash(tx, ty, 7), pick = this.hash(tx, ty, 23), one = (name: string, n: number) => objectId(name + '_' + Math.floor(pick * n));
-    if (ground <= Ground.Shallow) return roll > 0.996 ? one('rock', 4) : 0;
+    if (ground <= Ground.Shallow) return roll > 0.996 && m > 0.15 ? one('rock', 4) : 0;   // rocks keep to the archipelagos too
 
     // Palms keep a little distance from each other: loose along the beach, thicker inland
     const grove = this.noise(tx / 7, ty / 7, 43);
@@ -109,8 +114,49 @@ export class World {
 
   /** Height of a tile before it is sorted into a ground type, from 0 (deep water) to 1 (hilltop). */
   elevation(tx: number, ty: number): number {
-    return 0.7 * this.noise(tx / 20, ty / 20, 1)   // 20 = island size
-         + 0.3 * this.noise(tx / 7, ty / 7, 2);
+    return this.raise(tx, ty, this.archipelago(tx, ty));
+  }
+
+  /** The islands themselves, rising out of the floor only as far as the archipelago lets them:
+   *  e = FLOOR + (islands − FLOOR)·m, so open sea where m = 0 and the full island field where m = 1. */
+  private raise(tx: number, ty: number, m: number): number {
+    if (m <= 0) return FLOOR;
+    const islands = 0.7 * this.noise(tx / 20, ty / 20, 1)   // 20 = island size
+                  + 0.3 * this.noise(tx / 7, ty / 7, 2);
+    return FLOOR + (islands - FLOOR) * m;
+  }
+
+  /** How strongly islands may rise here, 0 to 1: 1 through the middle of an archipelago,
+   *  falling smoothly to 0 at its edge, and 0 in the open sea between. */
+  archipelago(tx: number, ty: number): number {
+    const i0 = Math.floor(tx / CELL), j0 = Math.floor(ty / CELL);
+    let best = 0;
+    for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) {
+      const a = this.centre(i, j);
+      if (!a) continue;
+      // Measured along the chain and across it, each against its own radius: an ellipse of area πr²
+      const dx = tx - a.x, dy = ty - a.y, along = (dx * a.c + dy * a.s) / a.long, across = (dy * a.c - dx * a.s) / a.wide;
+      const d2 = along * along + across * across;
+      if (d2 >= 1.5625) continue;                                              // past 1.25 radii nothing can rise
+      // Ragged, not smooth: the edge is pushed in and out by up to a quarter of the radius
+      const q = Math.sqrt(d2) / (1 + 0.5 * (this.noise(tx / 45, ty / 45, 61) - 0.5));
+      if (q >= 1) continue;
+      const u = Math.max(0, (q - 0.45) / 0.55), m = 1 - u * u * (3 - 2 * u);   // flat middle, smooth fall to the edge
+      if (m > best) best = m;
+    }
+    return best;
+  }
+
+  /** The archipelago of one cell, if it has one. You always set out in one. */
+  private centre(i: number, j: number): { x: number; y: number; long: number; wide: number; c: number; s: number } | null {
+    if (i === 0 && j === 0) return { x: 20, y: 0, long: 140, wide: 120, c: 1, s: 0 };
+    if (this.hash(i, j, 71) >= CHANCE) return null;
+    // Anywhere in the cell, so they never line up in rows. The longest reach, 1.25·R_MAX·√STRETCH ≈ 315 tiles,
+    // stays under one cell, so looking in the 3 × 3 cells round a tile always finds every archipelago that touches it.
+    const r = R_MIN + (R_MAX - R_MIN) * this.hash(i, j, 72), k = Math.sqrt(1 + (STRETCH - 1) * this.hash(i, j, 75));
+    // A unit direction from two numbers in [-1, 1], scaled by its length: only + − × ÷ and √, so every machine agrees
+    const ux = this.hash(i, j, 76) * 2 - 1, uy = this.hash(i, j, 77) * 2 - 1, n = Math.sqrt(ux * ux + uy * uy) || 1;
+    return { x: (i + this.hash(i, j, 73)) * CELL, y: (j + this.hash(i, j, 74)) * CELL, long: r * k, wide: r / k, c: ux / n, s: uy / n };
   }
 
   /** A repeatable random number in [0, 1) for a tile. `salt` picks an independent one. */
