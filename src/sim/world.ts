@@ -16,6 +16,9 @@ const GRASS = 0.69, HILL = 0.765;
 export const CELL = 320;
 const CHANCE = 0.5, R_MIN = 60, R_MAX = 170, STRETCH = 2.2;   // a chain can be up to STRETCH times longer than it is wide
 const FLOOR = 0.2;              // the open sea floor, well below SHELF
+// A beach runs inland from the waterline to where the waves stop, a distance that wanders slowly along the coast.
+// Low ground within that distance is sand; hills meet the sea as cliffs.
+const BEACH_MIN = 2, BEACH_MAX = 4;
 const MAX_CHUNKS = 1024;
 const OFFSET = 2 ** 24;         // keeps chunk keys positive
 const REACH = 4;                // a changed tile can affect how tiles this far away look
@@ -77,9 +80,36 @@ export class World {
     if (!c) {
       if (this.chunks.size >= MAX_CHUNKS) for (const [old, v] of this.chunks) if (!v.edited) this.chunks.delete(old);
       c = { ground: new Uint8Array(CHUNK * CHUNK), object: new Uint8Array(CHUNK * CHUNK), edited: false };
+      // Heights for the chunk and a beach's width all round it, so every tile can see the water near it
+      const B = BEACH_MAX + 1, n = CHUNK + 2 * B, height = new Float32Array(n * n), reach = new Float32Array(n * n);
+      let any = false;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const tx = cx * CHUNK + i - B, ty = cy * CHUNK + j - B, m = this.archipelago(tx, ty);
+        height[j * n + i] = this.raise(tx, ty, m); reach[j * n + i] = m;
+        if (m > 0) any = true;
+      }
+      // Grass is low ground that stays grass after the beach: the water further off than this stretch of coast's beach width
+      const green = (i: number, j: number) => {
+        const at = (j + B) * n + i + B, e = height[at];
+        if (e <= GRASS || e > HILL) return false;
+        const tx = cx * CHUNK + i, ty = cy * CHUNK + j;
+        const w = BEACH_MIN + (BEACH_MAX - BEACH_MIN) * this.noise(tx / 18, ty / 18, 81), r = Math.ceil(w), w2 = w * w;
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+          if (dx * dx + dy * dy <= w2 && height[at + dy * n + dx] <= LAND) return false;
+        return true;
+      };
+      // Worked out for the chunk and one tile round it, so a tile can count its grassy neighbours
+      const lawn = new Uint8Array((CHUNK + 2) * (CHUNK + 2));
+      if (any) for (let j = -1; j <= CHUNK; j++) for (let i = -1; i <= CHUNK; i++) lawn[(j + 1) * (CHUNK + 2) + i + 1] = green(i, j) ? 1 : 0;
       for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
-        const tx = cx * CHUNK + i, ty = cy * CHUNK + j, m = this.archipelago(tx, ty), e = this.raise(tx, ty, m);
-        const ground = e > HILL ? Ground.Hill : e > GRASS ? Ground.Grass : e > LAND ? Ground.Sand : e > SHALLOW ? Ground.Shallow : e > SHELF ? Ground.Shelf : Ground.Deep;
+        const tx = cx * CHUNK + i, ty = cy * CHUNK + j, at = (j + B) * n + i + B, e = height[at], m = reach[at];
+        let ground = e > HILL ? Ground.Hill : e > GRASS ? Ground.Grass : e > LAND ? Ground.Sand : e > SHALLOW ? Ground.Shallow : e > SHELF ? Ground.Shelf : Ground.Deep;
+        if (ground === Ground.Grass) {
+          // Grass needs a patch to grow in: a tile with fewer than 3 grassy neighbours is just more beach
+          const k = (j + 1) * (CHUNK + 2) + i + 1, row = CHUNK + 2;
+          const around = lawn[k - row - 1] + lawn[k - row] + lawn[k - row + 1] + lawn[k - 1] + lawn[k + 1] + lawn[k + row - 1] + lawn[k + row] + lawn[k + row + 1];
+          if (!lawn[k] || around < 3) ground = Ground.Sand;
+        }
         c.ground[j * CHUNK + i] = ground;
         c.object[j * CHUNK + i] = this.grow(tx, ty, e, ground, m);
       }
