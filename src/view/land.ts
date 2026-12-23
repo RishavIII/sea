@@ -73,13 +73,12 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
 
   for (let i = 0; i < W; i++) {
     const gx = gx0 + i, inX = i % SIZE;
-    // Walls are cut stone: two pillars to a tile, with a deep joint between tiles
+    // Walls are cut stone in running courses; like the tops, they carry on from tile to tile without a joint
     const post = gx >> 3, tone = fineNoise(post * 37, 12);
-    const joint = inX === 0 || inX === SIZE - 1 ? 2 : 0;
     const wall = (gy: number, low: boolean) => {
       // Rows of blocks: lit on the top and left, a hard dark joint on the right and underneath
       const row = Math.floor(gy / 6), y = ((gy % 6) + 6) % 6, x = i % 8, brick = fineNoise(post * 11, row * 5);
-      if (y === 5 || x === 7 || (joint === 2 && x === 0)) return 0;
+      if (y === 5 || x === 7) return 0;
       return 2 + (brick > 0.62 ? 1 : 0) + (y === 0 || x === 0 ? 1 : 0) - (low ? 1 : 0) + (tone > 0.6 ? 0.4 : 0);
     };
 
@@ -89,7 +88,7 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
       const h = HEIGHT[kind], south = kinds[at + S], front = HEIGHT[south];
 
       // The top of the tile, in hard steps: patches of shade, small drawn marks, and worn seams
-      const patch = softNoise(gx, gy), seed = fineNoise((gx >> 4) * 13 + 7, (gy >> 4) * 29 + 3);
+      const patch = softNoise(gx, gy);
       let t = 2 + (patch > 0.6 ? 1 : 0) - (patch < 0.36 ? 1 : 0);
       const turf = kind >= Ground.Grass, cw = turf ? 5 : 7, ch = turf ? 4 : 5;
       const ccx = Math.floor(gx / cw), ccy = Math.floor((gy + (ccx & 1) * 2) / ch), lx = gx - ccx * cw, ly = gy + (ccx & 1) * 2 - ccy * ch;
@@ -100,9 +99,17 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
       } else if (!turf && mark > 0.66) {                         // a ripple in the sand
         if (ly === 1 && lx > 0 && lx < 5) t += 1; else if (ly === 2 && lx > 0 && lx < 6) t -= 1;
       }
-      const seam = fineNoise(gx + 50, gy + 20) > (turf ? 0.52 : 0.34) && seed > 0.2;
-      if (seam && (inX === SIZE - 1 || inY === SIZE - 1)) t -= 1;
-      else if (seam && (inX === 0 || inY === 0)) t += turf ? 0 : 1;
+      // Connected tiles, like OptiFine's glass: a tile joins every neighbour of its own kind, so a run of them
+      // is one surface. The frame is drawn only where the kind changes: lit along the top and left of a region,
+      // shaded along the bottom and right, and closed at inside corners, where the two neighbours match but the
+      // diagonal one between them does not.
+      const ti = Math.floor(i / SIZE) + 1, tj = Math.floor(j / SIZE) + 1, own = tiles[tj * n + ti];
+      if (kind === own) {
+        const same = (dx: number, dy: number) => tiles[(tj + dy) * n + ti + dx] === own;
+        const l = inX === 0, r = inX === SIZE - 1, u = inY === 0, d = inY === SIZE - 1;
+        if ((u && !same(0, -1)) || (l && !same(-1, 0)) || (u && l && !same(-1, -1)) || (u && r && same(0, -1) && same(1, 0) && !same(1, -1))) t += turf ? 0 : 1;
+        else if ((d && !same(0, 1)) || (r && !same(1, 0)) || (d && r && !same(1, 1)) || (d && l && same(0, 1) && same(-1, 0) && !same(-1, 1))) t -= 1;
+      }
 
       if (kind <= Ground.Shallow) {
         const shadow = kinds[at - S * 3] > kind ? 2 : 0;
