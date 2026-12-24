@@ -81,6 +81,12 @@ export class View {
   private foamAt = new Float32Array(4);           // whitecap patches (x, y), foam lace (x, y), in art pixels
   private streakAt: { along: number; across: number; left: number; top: number } | null = null;
   private sway = 0;                               // the palms' swing, as an angle
+  private thrash = 0;                             // and their whipping in a gale, faster the harder it blows
+  private gale = 0;                               // how far past a strong breeze the wind is, 0 to 1
+  private frameDt = 0;
+  // Leaves torn off in a gale: where they are, how high, how fast, and how long they have flown
+  private leaves = { x: new Float32Array(160), y: new Float32Array(160), z: new Float32Array(160), vx: new Float32Array(160), vy: new Float32Array(160), age: new Float32Array(160), seed: new Float32Array(160), n: 0 };
+  private leaf: { flat: Art; edge: Art } | null = null;
   private surf = 0;                           // phase of the breakers, which keeps running whatever the swell does
   private spray = 0;                          // how far the spray has flown
   private weather = new Float32Array(4);      // for the last pass: how stormy, lightning, how the rain leans, how far it has fallen
@@ -143,6 +149,7 @@ export class View {
 
   /** Forget the old world and jump the camera to the boat. */
   reset(sim: Sim) {
+    this.leaves.n = 0;
     this.empty();
     for (const c of this.chunks.values()) c.land.destroy();
     this.chunks.clear();
@@ -230,6 +237,7 @@ export class View {
     }
 
     this.fly(dt, sim.sea.wind(time), left, top);
+    this.blowLeaves(dt, sim.sea, time, sim.sea.wind(time), left, top);
     this.drawStanding();
     this.renderer.render({ container: this.fieldPool, target: this.field, clear: true, clearColor: [1, 0, 0, 1] });
     this.renderer.render({ container: this.underRoot, target: this.under, clear: true, clearColor: [0, 0, 0, 0] });
@@ -303,6 +311,33 @@ export class View {
     this.dug = dig;
   }
 
+  /** Torn leaves: blown downwind with the gusts, fluttering down and tumbling end over end, gone when they land. */
+  private blowLeaves(dt: number, sea: Sim['sea'], time: number, wind: { x: number; y: number; strength: number }, left: number, top: number) {
+    const l = this.leaves;
+    if (!this.leaf) {
+      // Two greens from the palms, flat on and edge on, for the tumble
+      const pixels = new Uint8Array([126, 196, 64, 255, 92, 160, 50, 255, 128, 128, 0, 255, 128, 128, 0, 255, 70, 128, 44, 255, 0, 0, 0, 0, 128, 128, 0, 255, 0, 0, 0, 0]);
+      const source = new BufferImageSource({ resource: pixels, width: 4, height: 2, format: 'rgba8unorm', scaleMode: 'nearest', alphaMode: 'no-premultiply-alpha' });
+      const art = (fx: number, w: number, h: number): Art => ({ color: new Texture({ source, frame: new Rectangle(fx, 0, w, h) }), surface: new Texture({ source, frame: new Rectangle(fx + 2, 0, w, h) }), ax: 0, ay: 0 });
+      this.leaf = { flat: art(0, 2, 1), edge: art(0, 1, 2) };
+    }
+    for (let i = 0; i < l.n; i++) {
+      l.age[i] += dt;
+      const gust = sea.gust(l.x[i] / ART, l.y[i] / ART, time), push = (60 + 90 * gust) * wind.strength;
+      l.vx[i] += (wind.x * push - l.vx[i]) * dt * 2; l.vy[i] += (wind.y * push - l.vy[i]) * dt * 2;
+      const flutter = Math.sin(l.age[i] * 9 + l.seed[i]);
+      l.x[i] += (l.vx[i] - wind.y * flutter * 25) * dt; l.y[i] += (l.vy[i] + wind.x * flutter * 25) * dt;
+      l.z[i] += (-16 + 22 * flutter) * dt;
+      if (l.z[i] < 0 || l.age[i] > 6) {                       // landed: swap in the last one
+        const j = --l.n;
+        for (const a of [l.x, l.y, l.z, l.vx, l.vy, l.age, l.seed]) a[i] = a[j];
+        i--; continue;
+      }
+      const art = Math.sin(l.age[i] * 7 + l.seed[i] * 2) > 0 ? this.leaf.flat : this.leaf.edge;
+      this.standing.push({ y: l.y[i] + 30, art, strip: null, x: Math.round(l.x[i] - left), top: Math.round(l.y[i] - l.z[i] - top) });
+    }
+  }
+
   /** Spray in flight: it falls, blows downwind, and is gone when it lands. */
   private fly(dt: number, wind: { x: number; y: number; strength: number }, left: number, top: number) {
     const d = this.drops;
@@ -366,8 +401,17 @@ export class View {
         let pose = 0;
         if (t.frames) {
           const gust = sea.gust(t.x / ART, t.y / ART, time), sway = Math.sin(this.sway + t.phase) + 0.35 * Math.sin(time * 2.9 + t.phase * 2);
-          const lean = wind.x * Math.min(1, wind.strength * 0.9 + gust * 0.7);
-          pose = Math.round(Math.min(1, Math.max(0, 0.5 + 0.5 * (lean * 0.75 + sway * (0.12 + 0.25 * Math.min(1, wind.strength) + 0.3 * gust)))) * (t.frames - 1));
+          // In a gale they are bent hard over and whipped back and forth, worst as each gust goes through
+          const g = this.gale, whip = g * (0.6 * Math.sin(this.thrash + t.phase * 3) + 0.4 * Math.sin(1.83 * this.thrash + t.phase * 5)) * (0.5 + gust);
+          const lean = wind.x * Math.min(1 + 0.4 * g, wind.strength * 0.9 + gust * 0.7);
+          pose = Math.round(Math.min(1, Math.max(0, 0.5 + 0.5 * (lean * 0.75 + sway * (0.12 + 0.25 * Math.min(1, wind.strength) + 0.3 * gust) + whip * 0.55))) * (t.frames - 1));
+          // and the gusts tear leaves off them
+          const l = this.leaves;
+          if (t.name.startsWith('palm') && g > 0.05 && l.n < 160 && Math.random() < this.frameDt * g * g * (0.3 + gust) * 3) {
+            const i = l.n++;
+            l.x[i] = t.x + (Math.random() - 0.5) * 16; l.y[i] = t.y; l.z[i] = 52 + 20 * Math.random();   // from the crown
+            l.vx[i] = wind.x * 40; l.vy[i] = wind.y * 40; l.age[i] = 0; l.seed[i] = Math.random() * 6.3;
+          }
         }
         const art = this.art[t.name === 'fire' ? 'fire_' + Math.floor(time * 9 + t.phase) % 4 : t.frames ? `${t.name}_${pose}` : t.name];
         // A palm in front of the boat turns see-through, so you never lose yourself
@@ -507,6 +551,9 @@ export class View {
     this.foamAt[2] = (this.foamAt[2] + wind.x * 12 * dt) % 256; this.foamAt[3] = (this.foamAt[3] + wind.y * 12 * dt) % 256;
     u.uFoamAt.set(this.foamAt);
     this.sway = (this.sway + (1.1 + wind.strength) * dt) % (Math.PI * 2000);
+    this.gale = Math.min(1, Math.max(0, (wind.strength - 0.6) / 0.6));     // from above a fresh breeze (Wind 150) to full at Wind 300
+    this.thrash = (this.thrash + (2 + 9 * this.gale) * dt) % (Math.PI * 2000);
+    this.frameDt = dt;
     const n = Math.hypot(dx, dy) || 1;
     u.uSeaDir.set([dx / n, dy / n]);
     u.uSurf.set([this.surf, 0]);
