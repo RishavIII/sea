@@ -23,19 +23,68 @@ export interface LandArt { strips: Strip[]; deep: Texture | null; field: Texture
 
 type Rgb = [number, number, number];
 const ramp = (...c: string[]) => c.map(s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)) as Rgb);
-const SAND = ramp('#c9a083', '#ecceb0', '#fcead0', '#fff6e6', '#fffef9');
-const TURF = ramp('#23602c', '#338430', '#52a836', '#82c944', '#bfe764');
-const MOSS = ramp('#1a502c', '#277030', '#3c9136', '#66b540', '#9fd85a');
-const ROCK = ramp('#4a4046', '#6f6262', '#978880', '#bcae9c', '#dbcfb9', '#f5ecd8');
-const FLOOR = ramp('#93cfc8', '#b4e2d8', '#d3f1e5', '#e9faf1', '#fbfff9');
-const SLOPE = ramp('#3f93a6', '#5cacb8', '#7fc4c8', '#a6dad6', '#cdeee6');
-const TOPS = [FLOOR, FLOOR, FLOOR, SAND, TURF, MOSS];
+// ---------- The three kinds of island, and the old tropical look ----------
+// Each is a set of colour ramps, dark to light: beach, low ground, high ground, cliff faces, the sea floor under
+// clear water, the floor falling away to the deep, and the colour of the little flowers (null: none; glow: they shine).
+export type Isle = 'tropic' | 'dry' | 'green' | 'volcanic';
+interface Look { sand: Rgb[]; turf: Rgb[]; moss: Rgb[]; rock: Rgb[]; floor: Rgb[]; slope: Rgb[]; flower: Rgb | null; glow: boolean }
+const LOOKS: Record<Isle, Look> = {
+  tropic: {
+    sand: ramp('#c9a083', '#ecceb0', '#fcead0', '#fff6e6', '#fffef9'),
+    turf: ramp('#23602c', '#338430', '#52a836', '#82c944', '#bfe764'),
+    moss: ramp('#1a502c', '#277030', '#3c9136', '#66b540', '#9fd85a'),
+    rock: ramp('#4a4046', '#6f6262', '#978880', '#bcae9c', '#dbcfb9', '#f5ecd8'),
+    floor: ramp('#93cfc8', '#b4e2d8', '#d3f1e5', '#e9faf1', '#fbfff9'),
+    slope: ramp('#3f93a6', '#5cacb8', '#7fc4c8', '#a6dad6', '#cdeee6'),
+    flower: [150, 225, 255], glow: true,
+  },
+  // The Cyclades: bare grey-brown rock, gold-green scrub, pale coves, thyme in flower
+  dry: {
+    sand: ramp('#b49a80', '#d6c0a6', '#e9d9c1', '#f4ead8', '#fbf6ec'),
+    turf: ramp('#5d5938', '#7a7447', '#988f59', '#b7aa71', '#d4c792'),
+    moss: ramp('#59534e', '#766d64', '#948a7d', '#b2a796', '#cfc5b1'),
+    rock: ramp('#47424a', '#67615f', '#8a837b', '#ada498', '#cdc4b4', '#ebe4d5'),
+    floor: ramp('#8bc5c9', '#abdadb', '#cae9e5', '#e2f5f0', '#f6fdfa'),
+    slope: ramp('#2f7f9c', '#4b98b0', '#6fb2c0', '#97cbd0', '#c2e4e4'),
+    flower: [190, 140, 205], glow: false,
+  },
+  // The Ionian side: olive-green slopes, dark woods, white limestone cliffs, the brightest shallows, poppies
+  green: {
+    sand: ramp('#c4a98d', '#e4cfb4', '#f4e6ce', '#fbf3e4', '#fffcf6'),
+    turf: ramp('#2d5127', '#3e692f', '#55833a', '#739d49', '#97b761'),
+    moss: ramp('#203e26', '#2e542f', '#406b37', '#598645', '#79a159'),
+    rock: ramp('#7a7570', '#9b958c', '#bab3a7', '#d5cfc2', '#eae5da', '#faf7f0'),
+    floor: ramp('#97d6cf', '#b9e8de', '#d8f5ea', '#ecfcf4', '#fcfffc'),
+    slope: ramp('#3a95ab', '#55aebd', '#79c6cc', '#a1dcd8', '#cbefe8'),
+    flower: [222, 66, 54], glow: false,
+  },
+  // Fire islands: black sand, rust and ash ground, banded red and black cliffs, a dark floor and deep water close in
+  volcanic: {
+    sand: ramp('#1c1a1f', '#2a272c', '#3a3539', '#4e4747', '#655c59'),
+    turf: ramp('#4a2b23', '#663b2d', '#83503b', '#9f694d', '#b98766'),
+    moss: ramp('#2a2527', '#3b3436', '#4f4547', '#665a59', '#817270'),
+    rock: ramp('#2a1d1e', '#4a2b27', '#6d3c30', '#93563e', '#b67959', '#d4a381'),
+    floor: ramp('#5d7a7e', '#718e90', '#86a1a1', '#9bb3b1', '#b0c5c1'),
+    slope: ramp('#234a5c', '#305e70', '#417482', '#558a94', '#6ea2a8'),
+    flower: null, glow: false,
+  },
+};
+/** Which kind of island the painter draws. (For now one look for the whole world, to compare them.) */
+export const isle: { now: Isle } = { now: 'tropic' };
+let SAND = LOOKS.tropic.sand, TURF = LOOKS.tropic.turf, MOSS = LOOKS.tropic.moss, ROCK = LOOKS.tropic.rock;
+let FLOOR = LOOKS.tropic.floor, SLOPE = LOOKS.tropic.slope, TOPS = [FLOOR, FLOOR, FLOOR, SAND, TURF, MOSS], LOOK = LOOKS.tropic;
+function useLook() {
+  LOOK = LOOKS[isle.now];
+  ({ sand: SAND, turf: TURF, moss: MOSS, rock: ROCK, floor: FLOOR, slope: SLOPE } = LOOK);
+  TOPS = [FLOOR, FLOOR, FLOOR, SAND, TURF, MOSS];
+}
 
 const M = 5, S = CHUNK_ART + M * 2;
 const kinds = new Uint8Array(S * S);
 const pick = (r: Rgb[], t: number) => r[Math.max(0, Math.min(r.length - 1, Math.round(t)))];
 
 export function paintLand(world: World, cx: number, cy: number): LandArt {
+  useLook();
   const gx0 = cx * CHUNK_ART, gy0 = cy * CHUNK_ART, field = fieldTexture(world, cx, cy);
 
   // Copy the tiles out of the grid, with one spare all round
@@ -123,9 +172,9 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
           if (wet(2) || wet(3) && grain > 0.35 || wet(4) && grain > 0.7) t = 1;
         } else if (edge) t = 4; else if (rim) t = 3;
         if (HEIGHT[kinds[at - S]] > h || HEIGHT[kinds[at - S * 3]] > h) t = Math.min(t, 1) - 1;   // shade at the foot of a wall
-        const flower = kind !== Ground.Sand && mark > 0.975 && lx === 2 && ly === 1;
+        const flower = LOOK.flower !== null && kind !== Ground.Sand && mark > 0.975 && lx === 2 && ly === 1;
         // Sand carries a glow of exactly 1/255: too faint to see, but it tells the water shader this is beach it may flood
-        put((y * W + i) * 4, flower ? [150, 225, 255] : pick(TOPS[kind], t), 0, 0, flower ? 1 : kind === Ground.Sand ? 1 / 255 : 0);
+        put((y * W + i) * 4, flower ? LOOK.flower! : pick(TOPS[kind], t), 0, 0, flower && LOOK.glow ? 1 : kind === Ground.Sand ? 1 / 255 : 0);
 
         // The wall below it
         for (let k = 1; k <= h - front; k++) {

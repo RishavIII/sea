@@ -2,6 +2,7 @@ import { Controls } from './input';
 import { Beast } from './sim/beast';
 import { Sim, STEP } from './sim/sim';
 import { View } from './view/view';
+import { isle, type Isle } from './view/land';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('sea');
@@ -24,6 +25,10 @@ async function main() {
   for (const s of [speed, glide, zoom, wind, sun, gloom, rain, thunder]) s.addEventListener('pointerup', () => canvas.focus());
 
   zoom.addEventListener('input', () => view.setZoom(+zoom.value));
+  // Which kind of island to draw: for now the whole world wears one look, to compare them
+  const isleSelect = $<HTMLSelectElement>('isle');
+  isle.now = isleSelect.value as Isle;
+  isleSelect.addEventListener('change', () => { isle.now = isleSelect.value as Isle; view.reset(sim); canvas.focus(); });
 
   function frame(now: number) {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -46,6 +51,7 @@ async function main() {
     Object.assign(window, { photo: {
       go: (seed: number, x: number, y: number) => { sim = new Sim(seed); if (x !== -1) { sim.boat.x = x; sim.boat.y = y; } view.reset(sim); },
       wind: (w: number) => { photoWind = w; },
+      isle: (kind: Isle) => { isle.now = kind; view.reset(sim); },
       run: (n: number, x: number, y: number, darkness: number, beast: boolean, gloom = 0, rain = 0, thunder = 0) => {
         for (let i = 0; i < n; i++) {
           sim.step({ x, y }, { speed: 72, glide: 4, wind: photoWind });

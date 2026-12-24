@@ -17,7 +17,7 @@ import surfaceUrl from '../art/surface.png?inline';
 import sheet from '../art/sheet.json';
 import { BeastView } from './beastView';
 import { decorate, route, type Decor, type Light } from './decor';
-import { ART, CHUNK_ART, paintLand, STRIP, STRIP_H, type LandArt } from './land';
+import { ART, CHUNK_ART, isle, paintLand, STRIP, STRIP_H, type LandArt } from './land';
 import { noisePixels } from './noise';
 import { SWELL_WAVES } from '../sim/sea';
 import { CELL } from '../sim/shelter';
@@ -121,7 +121,7 @@ export class View {
     this.scenePass = new Pass(SCENE, { uNoise: n, uWaves: none, uField: none, uUnder: none, uLife: none, uMirror: none, uStand: none, uSurface: none, uShelter: none }, {
       uSize: two(), uCam: two(), uGrid: two(), uGridAt: two(), uTime: one(), uDark: one(), uLightCount: one(),
       uLight: { value: this.lightPos, type: v4, size: LIGHTS }, uLightColor: { value: this.lightColor, type: v4, size: LIGHTS },
-      uSwell: { value: this.swell, type: v4, size: SWELL_WAVES }, uWind: { value: new Float32Array(4), type: v4 }, uDrift: two(), uSeaDir: two(), uSurf: two(), uBreak: { value: new Float32Array(4), type: v4 }, uStormAt: two(), uSun: { value: new Float32Array(SUN), type: 'vec3<f32>' }, uShelterAt: { value: new Float32Array(4), type: v4 }, uFoamAt: { value: this.foamAt, type: v4 }, uGloom: one(), uLevel: one() });
+      uSwell: { value: this.swell, type: v4, size: SWELL_WAVES }, uWind: { value: new Float32Array(4), type: v4 }, uDrift: two(), uSeaDir: two(), uSurf: two(), uBreak: { value: new Float32Array(4), type: v4 }, uStormAt: two(), uSun: { value: new Float32Array(SUN), type: 'vec3<f32>' }, uShelterAt: { value: new Float32Array(4), type: v4 }, uFoamAt: { value: this.foamAt, type: v4 }, uGloom: one(), uLevel: one(), uShoreSand: { value: new Float32Array([0.83, 0.76, 0.60]), type: 'vec3<f32>' }, uShallows: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' } });
     this.brightPass = new Pass(BRIGHT, { uFrom: none }, { uStep: two() });
     this.blurPass = new Pass(BLUR, { uFrom: none }, { uStep: two() });
     this.finalPass = new Pass(FINAL, { uScene: none, uNear: none, uFar: none, uNoise: n }, {
@@ -420,7 +420,7 @@ export class View {
           const base = this.art['rockbase_' + t.name[5]];
           this.underPool.put(base.color, x, y, base.ax, base.ay);
         }
-        this.place(art, x, y, t.y, t.h, hides && t.name.startsWith('palm'));
+        this.place(art, x, y, t.y, t.h, hides && /^(palm|olive|cypress)/.test(t.name));
       }
       for (const l of decor.lights) {
         const x = l.x - left, y = l.y - top;
@@ -575,6 +575,10 @@ export class View {
     const { along, across } = at;
     this.rainFall = (this.rainFall + (240 + 160 * this.rain) * dt) % 4864;
     this.scenePass.set.uGloom = this.gloom;
+    // Black sand and a dark floor make a fire island's shallows dim and steely; elsewhere the sand is pale
+    const fire = isle.now === 'volcanic';
+    this.scenePass.set.uShoreSand.set(fire ? [0.20, 0.25, 0.28] : [0.83, 0.76, 0.60]);
+    this.scenePass.set.uShallows.set(fire ? [0.55, 0.72, 0.80] : [1, 1, 1]);
     this.scenePass.set.uLevel = LAND + sim.sea.level(time);
     this.weather.set([this.gloom, this.flash, Math.max(-0.9, Math.min(0.9, wind.x * wind.strength * 0.7)), this.rainFall]);
     u.uStormAt.set([along, across]);

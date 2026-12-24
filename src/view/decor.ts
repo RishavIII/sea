@@ -2,7 +2,7 @@
 
 import { Ground, OBJECTS, rockNumber } from '../sim/tiles';
 import { CHUNK, FOOT, TILE, World } from '../sim/world';
-import { ART, HEIGHT } from './land';
+import { ART, HEIGHT, isle } from './land';
 
 type Rgb = readonly [number, number, number];
 /** A light. `reveal`, for a flame, is how far around it you can still see in a storm's black night. */
@@ -13,7 +13,26 @@ export interface Decor { things: Thing[]; lights: Light[]; swimmers: Swimmer[] }
 
 const FIRE = [1, 0.52, 0.18] as const;
 const SIZE = { fish0: 8, fish1: 8, ray: 24, shark: 28 };
-export const FRAMES: Record<string, number> = { palm: 7, bush: 3 };      // drawings of each plant swaying, made in tools/nature.mjs
+export const FRAMES: Record<string, number> = { palm: 7, bush: 3, olive: 3, cypress: 5, scrub: 3, ash: 3 };   // drawings of each plant swaying, made in tools/nature.mjs
+
+/** What grows where the world put a palm or a bush, on each kind of island ('' for nothing). */
+function plant(name: string, r: number): string {
+  const [kind, v] = name.split('_'), n = +v;
+  switch (isle.now) {
+    case 'dry':                         // olives here and there, a few cypresses, scrub everywhere else
+      if (kind === 'palm') return r < 0.45 ? '' : n % 3 === 0 ? `cypress_${n % 2}` : `olive_${n % 3}`;
+      if (kind === 'bush') return r < 0.3 ? '' : `scrub_${n % 3}`;
+      break;
+    case 'green':                       // olive groves and dark cypresses; the lush bushes stay
+      if (kind === 'palm') return n % 2 ? `cypress_${n % 3}` : `olive_${n % 3}`;
+      break;
+    case 'volcanic':                    // bare
+      if (kind === 'palm' || kind === 'bush') return '';                   // bare rock and ash
+      if (kind === 'shell') return '';        // nothing washes up pretty on black sand
+      break;
+  }
+  return name;
+}
 
 /** Where a swimmer is at a point on its lazy figure of eight, in art pixels. */
 export const route = (s: { x: number; y: number; reach: number }, t: number): [number, number] =>
@@ -40,8 +59,9 @@ export function decorate(world: World, cx: number, cy: number): Decor {
   for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
     const tx = cx * CHUNK + i, ty = cy * CHUNK + j, r = (salt: number) => world.hash(tx, ty, salt);
     const ground = world.ground(tx, ty), h = HEIGHT[ground], wet = h === 0, phase = r(24) * 6.28;
-    const x = (tx + 0.5) * size, name = OBJECTS[world.object(tx, ty)];
+    const x = (tx + 0.5) * size;
 
+    const name = plant(OBJECTS[world.object(tx, ty)], r(41));
     if (name) {
       // Each object stands in the middle of its own tile
       const y = (ty + FOOT) * size, kind = name.split('_')[0];

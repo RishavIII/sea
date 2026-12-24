@@ -127,6 +127,8 @@ uniform sampler2D uShelter;
 uniform vec4 uShelterAt;   // where its first tile sits on screen, in pixels, and how many tiles across and down
 uniform vec2 uSurf;        // phase of the breakers coming in to the beaches
 uniform vec4 uBreak;       // height a crest breaks at in open water, the swell's spread σ, how rough the sea is (0..1), how far the spray has flown
+uniform vec3 uShoreSand;   // the beach seen through shallow water: pale sand, or black on a fire island
+uniform vec3 uShallows;    // how the island's floor tints its shallows
 uniform float uGloom;      // storm cloud overhead (0..1), from the Darkness slider: dulls the light and greys the sea
 uniform vec2 uStormAt;     // where the middle of the screen sits, along and across the wind
 uniform vec4 uFoamAt;      // how far the wind has carried the whitecap patches (xy) and the foam lace (zw)
@@ -408,12 +410,12 @@ void main() {
       float bright_ = smoothstep(0.17, 0.10, net) * 0.16 + smoothstep(0.075, 0.045, net) * 0.26;
       float clear = smoothstep(0.35, 1.0, depth);
       vec3 bed = under.rgb / max(under.a, 0.01) * mix(vec3(0.16, 0.62, 0.86), vec3(0.42, 0.93, 1.00), clear) * (0.97 + bright_ * (0.4 + 0.6 * clear));
-      vec3 s = mix(sea, bed, smoothstep(0.0, 0.7, under.a) * mix(0.45, 0.86, clear));
+      vec3 s = mix(sea, bed * uShallows, smoothstep(0.0, 0.7, under.a) * mix(0.45, 0.86, clear));
       // The beach carries on under the water, so sand shows through until it gets deep
       float ragged_ = noise(w / 90.0).a;
       float out_ = shore + (ragged_ - 0.5) * 7.0;                                // an uneven edge, not a ruler line
-      vec3 sand = mix(vec3(0.83, 0.76, 0.60), vec3(0.60, 0.84, 0.76), smoothstep(0.0, 9.0, out_));
-      sand = mix(sand, vec3(0.42, 0.86, 0.88), smoothstep(8.0, 22.0, out_)) * (0.95 + bright_ * 0.55 * smoothstep(2.0, 10.0, out_));
+      vec3 sand = mix(uShoreSand, vec3(0.60, 0.84, 0.76) * uShallows, smoothstep(0.0, 9.0, out_));
+      sand = mix(sand, vec3(0.42, 0.86, 0.88) * uShallows, smoothstep(8.0, 22.0, out_)) * (0.95 + bright_ * 0.55 * smoothstep(2.0, 10.0, out_));
       s = mix(s, sand, smoothstep(30.0, 8.0, out_) * 0.92);
       s += vec3(0.05, 0.14, 0.15) * lines * (1.0 - clear);
       s = s * (1.0 - life.a * 0.86) + life.rgb * vec3(0.80, 0.97, 1.0) * (0.96 + bright_ * 0.7) * 0.86;

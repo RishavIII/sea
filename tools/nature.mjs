@@ -3,7 +3,7 @@
 // Tones run from 0 (darkest) to 6 (lightest) along a colour ramp.
 
 /** How many drawings each plant has, from leaning one way to the other. */
-export const PALM_FRAMES = 7, BUSH_FRAMES = 3;
+export const PALM_FRAMES = 7, BUSH_FRAMES = 3, OLIVE_FRAMES = 3, CYPRESS_FRAMES = 5, SCRUB_FRAMES = 3;
 
 export function drawNature(R, OUT) {
   const out = [];
@@ -112,6 +112,58 @@ export function drawNature(R, OUT) {
     seed = 900 + v * 7; const a = new Art(56, 36, 28, 30);       // the raised lobes nod in the wind
     foliage(a, Array.from({ length: n }, (_, i) => ({ x: (i - (n - 1) / 2) * 9 + (i % 2 ? f - 1 : 0), y: -6 - (i % 2 ? up : 1), rx: 9.5, ry: 7, tone: i % 2 ? 3.1 : 2.6 })), v === 1 ? 'frond' : 'shrub');
     tidy(a); a.save(`bush_${v}_${f}`);
+  }
+
+  // ---------- Olive trees ----------
+  // A short, thick, twisted grey trunk, often forked, under a broad ragged crown of silvery leaves
+  function olive(name, H, lean, forks, spread, swing, v) {
+    const a = new Art(96, 84, 48, 76);
+    for (let f = 0; f < forks; f++) {
+      const side = forks === 1 ? 0 : f ? 1 : -1;
+      for (let k = 0; k <= H; k += 0.4) {
+        const t = k / H, x = lean * t + side * 6 * Math.sin(t * Math.PI * 0.7) + Math.sin(t * 6 + v * 2 + f) * 1.4 + swing * t * t * 0.4;
+        const w = 2.4 - t * 1.1 + (t < 0.12 ? (0.12 - t) * 16 : 0);
+        for (let s = -w; s <= w; s += 0.4) {
+          const knot = hash(Math.round(x + s), Math.round(k), v + f * 7) > 0.86 ? -1.3 : 0;
+          a.px(x + s, -k, 'olivewood', (s < -w * 0.3 ? 4.4 : s < w * 0.4 ? 3 : 1.4) + knot, s / w * 0.8, 0.3);
+        }
+      }
+    }
+    const cx = lean + swing * 0.6, cy = -H - 5, sw = swing * 0.5;
+    foliage(a, [
+      { x: cx - 11 * spread + sw * 0.6, y: cy + 3, rx: 9 * spread, ry: 6, tone: 2.3 },
+      { x: cx + 11 * spread + sw * 0.6, y: cy + 2, rx: 9 * spread, ry: 6, tone: 2.4 },
+      { x: cx + sw, y: cy, rx: 13 * spread, ry: 8, tone: 2.8 },
+      { x: cx + 3 + sw * 1.3, y: cy - 8, rx: 9 * spread, ry: 6, tone: 3.3 },
+    ], 'olive');
+    tidy(a); a.save(name);
+  }
+  [[20, 3, 2, 1.25, 0], [26, -4, 1, 1.1, 1], [16, 1, 2, 1.4, 2]].forEach(([H, lean, forks, spread], v) => {
+    for (let f = 0; f < OLIVE_FRAMES; f++) { seed = 1300 + v * 53; olive(`olive_${v}_${f}`, H, lean, forks, spread, (f - 1) * 3, v); }
+  });
+
+  // ---------- Cypresses ----------
+  // A tall dark flame of dense foliage on a stub of trunk; the wind bends the tip
+  function cypress(name, H, W, swing, v) {
+    const a = new Art(56, 120, 28, 110);
+    for (let k = 0; k < 6; k += 0.5) for (let s = -1.4; s <= 1.4; s += 0.4) a.px(s, -k, 'olivewood', s < 0 ? 3.4 : 1.6, s, 0.3);
+    const lobes = [];
+    for (let k = 0; k < 10; k++) {
+      const t = k / 9, r = W * (t < 0.3 ? 0.75 + t : Math.max(0.12, 1.05 - (t - 0.3) * 1.35));
+      lobes.push({ x: swing * t * t, y: -5 - t * H * 0.9, rx: Math.max(3.2, r), ry: H / 10 + 3, tone: 2.4 + t * 0.9 });
+    }
+    foliage(a, lobes, 'cypress'); tidy(a); a.save(name);
+  }
+  [[58, 6], [72, 6.5], [46, 5.5]].forEach(([H, W], v) => {
+    for (let f = 0; f < CYPRESS_FRAMES; f++) { seed = 1700 + v * 29; cypress(`cypress_${v}_${f}`, H, W, (f - (CYPRESS_FRAMES - 1) / 2) * 2.5, v); }
+  });
+
+  // ---------- Scrub ----------
+  // Knee-high cushions of thyme, sage and spiny burnet: grey-green, low and round. The fire islands' are dry and brown.
+  for (const [kind, ramp] of [['scrub', 'scrub'], ['ash', 'ember']]) for (let v = 0; v < 3; v++) for (let f = 0; f < SCRUB_FRAMES; f++) {
+    seed = 2100 + v * 13; const a = new Art(40, 26, 20, 22), n = [2, 1, 3][v];
+    foliage(a, Array.from({ length: n }, (_, i) => ({ x: (i - (n - 1) / 2) * 7 + (i % 2 ? f - 1 : 0) * 0.7, y: -4 - (i % 2 ? 2 : 0), rx: 6.5, ry: 4.2, tone: i % 2 ? 3 : 2.6 })), ramp);
+    tidy(a); a.save(`${kind}_${v}_${f}`);
   }
 
   // ---------- Sea life, seen from above ----------
