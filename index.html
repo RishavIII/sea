@@ -17,7 +17,8 @@
   input, select { width: 100%; margin: 0; accent-color: #4fc3fb; }
   button { padding: 8px; border: 0; border-radius: 6px; background: #2757b8; color: #fff; font: inherit; cursor: pointer; }
   button:hover { background: #3169d8; }
-  #sail { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 2px 8px #06345c80; }
+  #deck { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+  #deck button { box-shadow: 0 2px 8px #06345c80; min-width: 8.5em; }
   :is(summary, button, input, select):focus-visible { outline: 2px solid #95e6ff; outline-offset: 2px; }
 </style>
 </head>
@@ -39,8 +40,8 @@
     <span id="dist"></span>
   </div>
 </details>
-<p id="hint">WASD or arrows to steer, Space to take in or let down the sail. On a phone, press and drag.</p>
-<button id="sail" type="button" aria-pressed="true">Let down sail</button>
+<p id="hint">WASD or arrows to steer, Space for the sail, E for the anchor. On a phone, press and drag.</p>
+<div id="deck"><button id="anchor" type="button">Drop anchor</button><button id="sail" type="button" aria-pressed="true">Let down sail</button></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

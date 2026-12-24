@@ -5,7 +5,7 @@
 
 import 'pixi.js/unsafe-eval';   // lets the game run on pages that forbid eval
 import {
-  BufferImageSource, Container, ImageSource, Mesh, MeshGeometry, Rectangle, RenderTexture, Shader, Sprite, Texture, WebGLRenderer,
+  BufferImageSource, Container, Graphics, ImageSource, Mesh, MeshGeometry, Rectangle, RenderTexture, Shader, Sprite, Texture, WebGLRenderer,
   type TextureSource,
 } from 'pixi.js';
 import { BODY, spike, SPIKES } from '../sim/beast';
@@ -58,6 +58,7 @@ export class View {
 
   private underPool = new Pool(); private lifePool = new Pool();
   private beast = new BeastView();
+  private rope = new Graphics();               // the anchor rope, seen down through the water
   private underRoot = new Container(); private lifeRoot = new Container(); private mirrorPool = new Pool(); private fieldPool = new Pool();
   private colorPool = new Pool(); private surfacePool = new Pool();
   private lights: Light[] = [];
@@ -127,7 +128,7 @@ export class View {
     this.finalPass = new Pass(FINAL, { uScene: none, uNear: none, uFar: none, uNoise: n }, {
       uSize: two(), uScreen: two(), uPan: two(), uCam: two(), uZoom: one(), uTime: one(), uDark: one(), uDrift: two(), uStorm: { value: new Float32Array(4), type: v4 }, uNight: one(), uRain: one(), uLamps: { value: this.lamps, type: v4, size: LAMPS }, uTints: { value: this.tints, type: v4, size: LAMPS } }, true);
 
-    this.underRoot.addChild(this.underPool, this.beast.shadow);
+    this.underRoot.addChild(this.underPool, this.beast.shadow, this.rope);
     this.lifeRoot.addChild(this.beast.skin, this.lifePool);       // small fish pass over the creature
     this.resize();
     const watch = new ResizeObserver(([e]) => this.resize(e.devicePixelContentBoxSize?.[0]));
@@ -240,6 +241,7 @@ export class View {
     this.blowLeaves(dt, sim.sea, time, sim.sea.wind(time), left, top);
     this.drawStanding();
     this.renderer.render({ container: this.fieldPool, target: this.field, clear: true, clearColor: [1, 0, 0, 1] });
+    this.drawRope(sim, left, top);
     this.renderer.render({ container: this.underRoot, target: this.under, clear: true, clearColor: [0, 0, 0, 0] });
     this.renderer.render({ container: this.lifeRoot, target: this.life, clear: true, clearColor: [0, 0, 0, 0] });
     this.renderer.render({ container: this.mirrorPool, target: this.mirror, clear: true, clearColor: [0, 0, 0, 0] });
@@ -309,6 +311,19 @@ export class View {
       }
     }
     this.dug = dig;
+  }
+
+  /** The anchor rope, from the bow down to the anchor on the bottom: taut and straight, or sagging when she rides up to it. */
+  private drawRope(sim: Sim, left: number, top: number) {
+    const g = this.rope, a = sim.anchor, b = sim.boat;
+    g.clear();
+    if (!a || sim.sunk) return;
+    const bx = (b.x + Math.cos(b.a) * 10) * ART - left, by = (b.y + Math.sin(b.a) * 10) * ART - top;
+    if (!a.holds) { g.circle(bx, by + 3, 1.5).fill({ color: 0x3a2a1c, alpha: 0.8 }); return; }      // hanging straight down, into the deep
+    const ax = a.x * ART - left, ay = a.y * ART - top, slack = Math.max(0, 1 - Math.hypot(ax - bx, ay - by) / (24 * ART));
+    // A little sag sideways when the rope is slack, and the anchor itself: a stone with a hole, lying on the sand
+    g.moveTo(bx, by).quadraticCurveTo((bx + ax) / 2 + slack * 10, (by + ay) / 2 + slack * 14, ax, ay).stroke({ width: 1.2, color: 0x4a3524, alpha: 0.85 });
+    g.roundRect(ax - 3, ay - 2.5, 6, 5, 1.5).fill({ color: 0x5c5650, alpha: 0.95 }).circle(ax, ay - 0.5, 0.9).fill({ color: 0x2a2622 });
   }
 
   /** Torn leaves: blown downwind with the gusts, fluttering down and tumbling end over end, gone when they land. */

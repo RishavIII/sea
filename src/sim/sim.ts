@@ -4,6 +4,7 @@
 import { Beast, roomForBeast, spike, SPIKES } from './beast';
 import { Sea, SWELL_WAVES } from './sea';
 import { Shelter } from './shelter';
+import { Ground } from './tiles';
 import { TILE, World } from './world';
 
 export const STEP = 1 / 60;     // seconds per update, always the same
@@ -51,6 +52,11 @@ const LENGTH = 11, BEAM = 4.5;                 // the small ship, in sim pixels
 // adds at strength 1 with the sail full (at the default Speed). WINDAGE: what the hull and the brailed-up sail still
 // catch. SAIL_TIME: seconds to let the sail down or brail it up.
 const ROWING = 0.45, WIND_PUSH = 42, WINDAGE = 0.15, SAIL_TIME = 1.2;
+// The anchor. RODE: how much rope, in sim pixels. HOLDING: the most push (sim pixels a second) it holds against before
+// it drags. HAUL: seconds to bring it up. BOW: where it hangs from, ahead of her middle.
+const RODE = 24, HOLDING = 25, HAUL = 1.2, BOW = 10;
+/** The anchor down: where it lies, whether it has found the bottom, and how long until it is hauled up (0: not hauling). */
+export interface Anchor { x: number; y: number; holds: boolean; dragging: boolean; haul: number }
 /** Each way of moving is a spring with its own period (seconds) and damping. Roll is slow, pitch quicker, heave quickest. */
 const SPRINGS = { heave: [1.6, 0.4], pitch: [2.2, 0.35], roll: [3.2, 0.22] } as const;
 
@@ -64,6 +70,7 @@ export class Sim {
   readonly ride = { heave: 0, pitch: 0, roll: 0, vHeave: 0, vPitch: 0, vRoll: 0 };
   readonly boat = { x: 0, y: 0, vx: 0, vy: 0, a: 0, sail: 0 };     // sail: how far it is let down, 0 brailed up to 1 full
   sailSet = false;                              // whether the sail is to be let down (Space). You start with it brailed up, so you don't drift ashore
+  anchor: Anchor | null = null;
   readonly prev: Pose = { x: 0, y: 0, a: 0 };   // last update's pose, for smooth drawing
   readonly wake = new Wake();
   beast: Beast | null = null;
@@ -111,16 +118,58 @@ export class Sim {
     b.vy += (input.y * own + wind.y * shove - b.vy) * f;
 
     b.x += b.vx * dt; b.y += b.vy * dt;
+    const held = this.moor(shove, wind, dt);
     this.sailed += Math.hypot(b.x - this.prev.x, b.y - this.prev.y) / TILE;
 
-    // She points where you steer, even when the wind is carrying her another way; left alone, she drifts round with it
+    // She points where you steer, even when the wind is carrying her another way; left alone, she drifts round with it,
+    // or, at anchor, lies with her bow toward it
     const v = Math.hypot(b.vx, b.vy), steering = input.x !== 0 || input.y !== 0;
-    if (steering || v > 4) b.a += angleBetween(b.a, steering ? Math.atan2(input.y, input.x) : Math.atan2(b.vy, b.vx)) * (1 - Math.exp(-(steering ? 3 : 1.2) * dt));
+    const toward = steering ? Math.atan2(input.y, input.x) : held ? Math.atan2(held.y - b.y, held.x - b.x) : Math.atan2(b.vy, b.vx);
+    if (steering || held || v > 4) b.a += angleBetween(b.a, toward) * (1 - Math.exp(-(steering ? 3 : 1.2) * dt));
     if (v > 12 && this.random() < v * dt * 0.5) {
       const c = Math.cos(b.a), s = Math.sin(b.a);
       for (const side of [-1, 1])
         this.wake.add(b.x - c * 14, b.y - s * 14, -s * side * 7, c * side * 7, 1.6);
     }
+  }
+
+  /** Let the anchor go, or start hauling it up. */
+  toggleAnchor() {
+    if (this.sunk) return;
+    if (this.anchor) { if (!this.anchor.haul) this.anchor.haul = HAUL; return; }
+    const b = this.boat, x = b.x + Math.cos(b.a) * BOW, y = b.y + Math.sin(b.a) * BOW;
+    this.anchor = { x, y, holds: this.bottomAt(x, y), dragging: false, haul: 0 };
+  }
+
+  /** Can an anchor reach the bottom here? Over the shallows and the shelf it can; in the deep ocean it cannot. */
+  private bottomAt(x: number, y: number): boolean {
+    const g = this.world.ground(Math.floor(x / TILE), Math.floor(y / TILE));
+    return g === Ground.Shallow || g === Ground.Shelf;
+  }
+
+  /**
+   * Keep her on her rope. An anchor that has not found the bottom hangs under the bow and catches when she drifts
+   * over the shelf; one that holds keeps her within RODE of it, and drags downwind when more pushes on her than it can
+   * hold. Gives the anchor if it holds her.
+   */
+  private moor(shove: number, wind: { x: number; y: number }, dt: number): Anchor | null {
+    const a = this.anchor, b = this.boat;
+    if (!a) return null;
+    if (a.haul && (a.haul -= dt) <= 0) { this.anchor = null; return null; }
+    if (!a.holds) {
+      a.x = b.x + Math.cos(b.a) * BOW; a.y = b.y + Math.sin(b.a) * BOW;
+      a.holds = this.bottomAt(a.x, a.y);
+      return null;
+    }
+    a.dragging = shove > HOLDING;
+    if (a.dragging) { const creep = (shove - HOLDING) * 0.6 * dt; a.x += wind.x * creep; a.y += wind.y * creep; }
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d > RODE) {                                    // the rope comes taut
+      const nx = dx / d, ny = dy / d, out = b.vx * nx + b.vy * ny;
+      b.x = a.x + nx * RODE; b.y = a.y + ny * RODE;
+      if (out > 0) { b.vx -= out * nx; b.vy -= out * ny; }
+    }
+    return a;
   }
 
   /** The ship rides the swell, late and a little past it, as a heavy hull does. The wind on her sails heels her over. */
@@ -169,6 +218,7 @@ export class Sim {
   private startAgain() {
     Object.assign(this.boat, { x: this.openWater() * TILE, y: 0, vx: 0, vy: 0, a: 0, sail: 0 });
     this.sailSet = false;
+    this.anchor = null;
     this.savePose();
     this.sunk = this.sailed = 0;
     for (const key of Object.keys(this.ride) as (keyof Sim['ride'])[]) this.ride[key] = 0;

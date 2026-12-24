@@ -266,3 +266,29 @@ test('the ship rolls and pitches on the swell, within bounds, and settles in sti
     if (wind === 2) expect(roll).toBeGreaterThan(0.05);
   }
 });
+
+test('the anchor holds over the shallows and the shelf, not in the deep, and drags in a gale under sail', () => {
+  /** A ship anchored in the middle of a patch of this kind of water, left for 20 seconds: how many tiles does she drift? */
+  const drift = (kind: Ground, wind: number, sail: boolean) => {
+    const s = new Sim(77);
+    s.world.isSolid = () => false; (s as unknown as { nextBeast: number }).nextBeast = 1e9;
+    let found = false;
+    for (let r = 5; r < 400 && !found; r++) for (let k = 0; k < 64 && !found; k++) {
+      const tx = Math.round(Math.cos(k / 64 * 6.283) * r), ty = Math.round(Math.sin(k / 64 * 6.283) * r);
+      let ok = true;
+      for (let j = -2; j <= 2 && ok; j++) for (let i = -2; i <= 2; i++) if (s.world.ground(tx + i, ty + j) !== kind) { ok = false; break; }
+      if (ok) { s.boat.x = (tx + 0.5) * TILE; s.boat.y = (ty + 0.5) * TILE; found = true; }
+    }
+    expect(found).toBe(true);
+    s.sailSet = sail; s.boat.sail = sail ? 1 : 0;
+    const x0 = s.boat.x, y0 = s.boat.y;
+    s.toggleAnchor();
+    for (let i = 0; i < 60 * 20; i++) s.step({ x: 0, y: 0 }, { speed: 72, glide: 4, wind });
+    return Math.hypot(s.boat.x - x0, s.boat.y - y0) / TILE;
+  };
+  expect(drift(Ground.Shallow, 1, true)).toBeLessThan(4);
+  expect(drift(Ground.Shelf, 1, true)).toBeLessThan(4);
+  expect(drift(Ground.Deep, 1, true)).toBeGreaterThan(15);         // it never finds the bottom
+  expect(drift(Ground.Shelf, 3, true)).toBeGreaterThan(10);        // dragging
+  expect(drift(Ground.Shelf, 3, false)).toBeLessThan(4);           // sail brailed up: it holds
+});
