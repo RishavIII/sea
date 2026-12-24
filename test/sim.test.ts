@@ -292,3 +292,26 @@ test('the anchor holds over the shallows and the shelf, not in the deep, and dra
   expect(drift(Ground.Shelf, 3, true)).toBeGreaterThan(10);        // dragging
   expect(drift(Ground.Shelf, 3, false)).toBeLessThan(4);           // sail brailed up: it holds
 });
+
+test('the day comes round, and storms come and go and drive the weather together', async () => {
+  const { daylight, Storms, stormSliders, DAY_LENGTH } = await import('../src/weather');
+  const light = Array.from({ length: 400 }, (_, i) => daylight(i * DAY_LENGTH / 400));
+  expect(Math.max(...light)).toBe(1); expect(Math.min(...light)).toBe(0);
+  expect(daylight(0)).toBeCloseTo(daylight(DAY_LENGTH * 3), 9);                         // the same every day
+  let seed = 3; const s = new Storms(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  let storms = 0, was = 0;
+  for (let t = 0; t < 3 * 3600; t += 5) { const v = s.at(t); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); if (v > 0.05 && was <= 0.05) storms++; was = v; }
+  expect(storms).toBeGreaterThan(6); expect(storms).toBeLessThan(30);                   // a few an hour, never constant
+  expect(stormSliders(0)).toEqual({ wind: 100, gloom: 0, rain: 0, thunder: 0 });      // fair weather: everything calm
+  const worst = stormSliders(1);
+  expect(worst.wind).toBe(300); expect(worst.rain).toBe(100); expect(worst.thunder).toBe(100);
+});
+
+test('every archipelago is one of the three kinds, about 60 / 30 / 10, and you set out among dry islands', () => {
+  const w = new World(11), seen = [0, 0, 0];
+  for (let j = -40; j <= 40; j++) for (let i = -40; i <= 40; i++) { const tx = i * 120, ty = j * 120; if (w.archipelago(tx, ty) > 0.5) seen[w.kind(tx, ty)]++; }
+  const all = seen[0] + seen[1] + seen[2];
+  expect(seen[0] / all).toBeGreaterThan(0.45); expect(seen[1] / all).toBeGreaterThan(0.18); expect(seen[2] / all).toBeGreaterThan(0.03);
+  expect(seen[2] / all).toBeLessThan(0.2);
+  expect(w.kind(20, 0)).toBe(0);
+});

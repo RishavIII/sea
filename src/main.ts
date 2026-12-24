@@ -2,13 +2,16 @@ import { Controls } from './input';
 import { Beast } from './sim/beast';
 import { Sim, STEP } from './sim/sim';
 import { View } from './view/view';
-import { isle, type Isle } from './view/land';
+import { isle, type IsleChoice } from './view/land';
+import { daylight, Storms, stormSliders } from './weather';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('sea');
 const speed = $<HTMLInputElement>('speed'), glide = $<HTMLInputElement>('glide'), zoom = $<HTMLInputElement>('zoom'), wind = $<HTMLInputElement>('wind');
 // Weather: five separate knobs. All at the sunny end is a calm bright day; all at the far end, a black storm at night.
 const sun = $<HTMLInputElement>('sun'), gloom = $<HTMLInputElement>('gloom'), rain = $<HTMLInputElement>('rain'), thunder = $<HTMLInputElement>('thunder');
+// When these are on, the day and the storms move those sliders themselves
+const cycle = $<HTMLInputElement>('cycle'), storms = $<HTMLInputElement>('storms');
 
 async function main() {
   const view = await View.create(canvas);
@@ -36,8 +39,24 @@ async function main() {
   anchorButton.addEventListener('click', () => { sim.toggleAnchor(); canvas.focus(); });
   // Which kind of island to draw: for now the whole world wears one look, to compare them
   const isleSelect = $<HTMLSelectElement>('isle');
-  isle.now = isleSelect.value as Isle;
-  isleSelect.addEventListener('change', () => { isle.now = isleSelect.value as Isle; view.reset(sim); canvas.focus(); });
+  isle.now = isleSelect.value as IsleChoice;
+  isleSelect.addEventListener('change', () => { isle.now = isleSelect.value as IsleChoice; view.reset(sim); canvas.focus(); });
+
+  // The clock for the sky. It keeps running through wrecks and new seas, as the sun would.
+  let clock = 0;
+  const weather = new Storms();
+  const follow = () => { sun.disabled = cycle.checked; for (const s of [wind, gloom, rain, thunder]) s.disabled = storms.checked; };
+  for (const box of [cycle, storms]) box.addEventListener('change', () => { follow(); canvas.focus(); });
+  follow();
+  const sky = (dt: number) => {
+    clock += dt;
+    if (cycle.checked) sun.value = String(Math.round(daylight(clock) * 100));
+    const stormy = weather.at(clock);                     // always kept moving, so turning storms back on picks up where it is
+    if (storms.checked) {
+      const s = stormSliders(stormy);
+      wind.value = String(Math.round(s.wind)); gloom.value = String(Math.round(s.gloom)); rain.value = String(Math.round(s.rain)); thunder.value = String(Math.round(s.thunder));
+    }
+  };
 
   function frame(now: number) {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -48,6 +67,7 @@ async function main() {
     if ((sailButton.getAttribute('aria-pressed') === 'true') === sim.sailSet) setSail(sim.sailSet);   // after a wreck you start with it brailed up
     const a = sim.anchor, anchorSays = !a ? 'Drop anchor' : a.haul ? 'Hauling up…' : !a.holds ? 'No bottom here' : a.dragging ? 'Anchor dragging!' : 'Weigh anchor';
     if (anchorButton.textContent !== anchorSays) anchorButton.textContent = anchorSays;
+    sky(dt);
     const tune = { speed: +speed.value, glide: +glide.value, wind: +wind.value / 100 };
     let steps = 0;
     for (owed += dt; owed >= STEP; owed -= STEP, steps++) sim.step(input, tune);
@@ -65,7 +85,7 @@ async function main() {
       wind: (w: number) => { photoWind = w; },
       sail: (up: boolean) => { sim.sailSet = up; },
       anchor: () => sim.toggleAnchor(),
-      isle: (kind: Isle) => { isle.now = kind; view.reset(sim); },
+      isle: (kind: IsleChoice) => { isle.now = kind; view.reset(sim); },
       run: (n: number, x: number, y: number, darkness: number, beast: boolean, gloom = 0, rain = 0, thunder = 0) => {
         for (let i = 0; i < n; i++) {
           sim.step({ x, y }, { speed: 72, glide: 4, wind: photoWind });

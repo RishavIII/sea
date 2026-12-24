@@ -220,23 +220,38 @@ export class World {
 
   /** How strongly islands may rise here, 0 to 1: 1 through the middle of an archipelago,
    *  falling smoothly to 0 at its edge, and 0 in the open sea between. */
-  archipelago(tx: number, ty: number): number {
+  archipelago(tx: number, ty: number): number { return this.strongest(tx, ty).m; }
+
+  /**
+   * Which kind of island this archipelago has: 0 dry (the Cyclades), 1 green (the Ionian side), 2 volcanic.
+   * Each archipelago rolls its own, 60 / 30 / 10; the one you set out in is always dry. Open sea counts as dry.
+   */
+  kind(tx: number, ty: number): number {
+    const { i, j } = this.strongest(tx, ty);
+    if (i === 0 && j === 0) return 0;
+    const r = this.hash(i, j, 79);
+    return r < 0.6 ? 0 : r < 0.9 ? 1 : 2;
+  }
+
+  /** The archipelago that rises most at this tile: how much (m), and which cell it belongs to. */
+  private strongest(tx: number, ty: number): { m: number; i: number; j: number } {
     const i0 = Math.floor(tx / CELL), j0 = Math.floor(ty / CELL);
-    let best = 0;
+    let best = 0, bi = 0, bj = 0, near = 1e9;
     for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) {
       const a = this.centre(i, j);
       if (!a) continue;
       // Measured along the chain and across it, each against its own radius: an ellipse of area πr²
       const dx = tx - a.x, dy = ty - a.y, along = (dx * a.c + dy * a.s) / a.long, across = (dy * a.c - dx * a.s) / a.wide;
       const d2 = along * along + across * across;
+      if (d2 < near) { near = d2; if (best === 0) { bi = i; bj = j; } }       // the nearest, for open water
       if (d2 >= 1.5625) continue;                                              // past 1.25 radii nothing can rise
       // Ragged, not smooth: the edge is pushed in and out by up to a quarter of the radius
       const q = Math.sqrt(d2) / (1 + 0.5 * (this.noise(tx / 45, ty / 45, 61) - 0.5));
       if (q >= 1) continue;
       const u = Math.max(0, (q - 0.45) / 0.55), m = 1 - u * u * (3 - 2 * u);   // flat middle, smooth fall to the edge
-      if (m > best) best = m;
+      if (m > best) { best = m; bi = i; bj = j; }
     }
-    return best;
+    return { m: best, i: bi, j: bj };
   }
 
   /** The archipelago of one cell, if it has one. You always set out in one. */

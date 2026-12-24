@@ -15,6 +15,9 @@
           max-height: calc(100vh - 80px - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; }   /* scrolls on short screens */
   label { display: grid; gap: 4px; }
   input, select { width: 100%; margin: 0; accent-color: #4fc3fb; }
+  .check { display: flex; gap: 8px; align-items: center; }
+  .check input { width: auto; }
+  input:disabled { opacity: 0.55; }
   button { padding: 8px; border: 0; border-radius: 6px; background: #2757b8; color: #fff; font: inherit; cursor: pointer; }
   button:hover { background: #3169d8; }
   #deck { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
@@ -30,11 +33,13 @@
     <label>Speed <input id="speed" type="range" min="30" max="160" value="72"></label>
     <label>Glide <input id="glide" type="range" min="0" max="10" value="4"></label>
     <label>Wind <input id="wind" type="range" min="0" max="300" value="100"></label>
+    <label class="check"><input id="cycle" type="checkbox" checked> Day and night</label>
+    <label class="check"><input id="storms" type="checkbox" checked> Storms</label>
     <label>Sunniness <input id="sun" type="range" min="0" max="100" value="100"></label>
     <label>Darkness <input id="gloom" type="range" min="0" max="100" value="0"></label>
     <label>Rain <input id="rain" type="range" min="0" max="100" value="0"></label>
     <label>Thunder <input id="thunder" type="range" min="0" max="100" value="0"></label>
-    <label>Islands <select id="isle"><option value="dry">Dry (Cyclades)</option><option value="green">Green (Ionian)</option><option value="volcanic">Volcanic</option><option value="tropic">Tropical (old)</option></select></label>
+    <label>Islands <select id="isle"><option value="mixed">All three (60/30/10)</option><option value="dry">Dry (Cyclades)</option><option value="green">Green (Ionian)</option><option value="volcanic">Volcanic</option><option value="tropic">Tropical (old)</option></select></label>
     <label>Zoom <input id="zoom" type="range" min="-1" max="2" step="1" value="0"></label>
     <button id="newSea">New sea</button>
     <span id="dist"></span>

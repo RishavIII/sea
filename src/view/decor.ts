@@ -2,7 +2,7 @@
 
 import { Ground, OBJECTS, rockNumber } from '../sim/tiles';
 import { CHUNK, FOOT, TILE, World } from '../sim/world';
-import { ART, HEIGHT, isle } from './land';
+import { ART, HEIGHT, lookAt, type Isle } from './land';
 
 type Rgb = readonly [number, number, number];
 /** A light. `reveal`, for a flame, is how far around it you can still see in a storm's black night. */
@@ -16,9 +16,9 @@ const SIZE = { fish0: 8, fish1: 8, fish2: 8, ray: 24, shark: 32 };
 export const FRAMES: Record<string, number> = { palm: 7, bush: 3, olive: 3, cypress: 5, scrub: 3, ash: 3 };   // drawings of each plant swaying, made in tools/nature.mjs
 
 /** What grows where the world put a palm or a bush, on each kind of island ('' for nothing). */
-function plant(name: string, r: number): string {
+function plant(name: string, r: number, look: Isle): string {
   const [kind, v] = name.split('_'), n = +v;
-  switch (isle.now) {
+  switch (look) {
     case 'dry':                         // olives here and there, a few cypresses, scrub everywhere else
       if (kind === 'palm') return r < 0.45 ? '' : n % 3 === 0 ? `cypress_${n % 2}` : `olive_${n % 3}`;
       if (kind === 'bush') return r < 0.3 ? '' : `scrub_${n % 3}`;
@@ -61,7 +61,7 @@ export function decorate(world: World, cx: number, cy: number): Decor {
     const ground = world.ground(tx, ty), h = HEIGHT[ground], wet = h === 0, phase = r(24) * 6.28;
     const x = (tx + 0.5) * size;
 
-    const name = plant(OBJECTS[world.object(tx, ty)], r(41));
+    const name = plant(OBJECTS[world.object(tx, ty)], r(41), lookAt(world, tx, ty));
     if (name) {
       // Each object stands in the middle of its own tile
       const y = (ty + FOOT) * size, kind = name.split('_')[0];

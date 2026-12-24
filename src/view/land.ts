@@ -27,6 +27,9 @@ const ramp = (...c: string[]) => c.map(s => [1, 3, 5].map(i => parseInt(s.slice(
 // Each is a set of colour ramps, dark to light: beach, low ground, high ground, cliff faces, the sea floor under
 // clear water, the floor falling away to the deep, and the colour of the little flowers (null: none; glow: they shine).
 export type Isle = 'tropic' | 'dry' | 'green' | 'volcanic';
+/** What the painter is told: one look everywhere, or 'mixed', each archipelago its own (see World.kind). */
+export type IsleChoice = Isle | 'mixed';
+export const KINDS: readonly Isle[] = ['dry', 'green', 'volcanic'];
 interface Look { sand: Rgb[]; turf: Rgb[]; moss: Rgb[]; rock: Rgb[]; floor: Rgb[]; slope: Rgb[]; flower: Rgb | null; glow: boolean }
 const LOOKS: Record<Isle, Look> = {
   tropic: {
@@ -69,12 +72,14 @@ const LOOKS: Record<Isle, Look> = {
     flower: null, glow: false,
   },
 };
-/** Which kind of island the painter draws. (For now one look for the whole world, to compare them.) */
-export const isle: { now: Isle } = { now: 'tropic' };
+/** Which kind of island the painter draws: each archipelago its own ('mixed'), or one look everywhere, to compare them. */
+export const isle: { now: IsleChoice } = { now: 'mixed' };
+/** The look of one tile. */
+export const lookAt = (world: World, tx: number, ty: number): Isle => isle.now === 'mixed' ? KINDS[world.kind(tx, ty)] : isle.now;
 let SAND = LOOKS.tropic.sand, TURF = LOOKS.tropic.turf, MOSS = LOOKS.tropic.moss, ROCK = LOOKS.tropic.rock;
 let FLOOR = LOOKS.tropic.floor, SLOPE = LOOKS.tropic.slope, TOPS = [FLOOR, FLOOR, FLOOR, SAND, TURF, MOSS], LOOK = LOOKS.tropic;
-function useLook() {
-  LOOK = LOOKS[isle.now];
+function useLook(kind: Isle) {
+  LOOK = LOOKS[kind];
   ({ sand: SAND, turf: TURF, moss: MOSS, rock: ROCK, floor: FLOOR, slope: SLOPE } = LOOK);
   TOPS = [FLOOR, FLOOR, FLOOR, SAND, TURF, MOSS];
 }
@@ -84,7 +89,6 @@ const kinds = new Uint8Array(S * S);
 const pick = (r: Rgb[], t: number) => r[Math.max(0, Math.min(r.length - 1, Math.round(t)))];
 
 export function paintLand(world: World, cx: number, cy: number): LandArt {
-  useLook();
   const gx0 = cx * CHUNK_ART, gy0 = cy * CHUNK_ART, field = fieldTexture(world, cx, cy);
 
   // Copy the tiles out of the grid, with one spare all round
@@ -95,6 +99,9 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
     if (g >= Ground.Sand) land = true;
     if (g >= Ground.Shelf) floor = true;
   }
+  // Each tile's kind of island; a chunk only ever holds one archipelago's, but the edge of the map is shared
+  const looks: Isle[] = Array.from({ length: n * n }, (_, k) => lookAt(world, cx * CHUNK + (k % n) - 1, cy * CHUNK + Math.floor(k / n) - 1));
+  useLook(looks[n + 1]);
   if (!floor) return { strips: [], deep: null, field, destroy: () => field.destroy(true) };
 
   // Tile edges are chipped by a pixel or so, so they read as stone and not as graph paper
@@ -134,6 +141,8 @@ export function paintLand(world: World, cx: number, cy: number): LandArt {
     for (let j = 0; j < W; j++) {
       const at = (j + M) * S + i + M, kind = kinds[at], gy = gy0 + j, inY = j % SIZE;
       if (kind === Ground.Deep) continue;
+      const mine = looks[(Math.floor(j / SIZE) + 1) * n + Math.floor(i / SIZE) + 1];
+      if (LOOKS[mine] !== LOOK) useLook(mine);
       const h = HEIGHT[kind], south = kinds[at + S], front = HEIGHT[south];
 
       // The top of the tile, in hard steps: patches of shade, small drawn marks, and worn seams

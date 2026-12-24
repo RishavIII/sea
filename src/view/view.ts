@@ -17,7 +17,7 @@ import surfaceUrl from '../art/surface.png?inline';
 import sheet from '../art/sheet.json';
 import { BeastView } from './beastView';
 import { decorate, route, type Decor, type Light } from './decor';
-import { ART, CHUNK_ART, isle, paintLand, STRIP, STRIP_H, type LandArt } from './land';
+import { ART, CHUNK_ART, lookAt, paintLand, STRIP, STRIP_H, type LandArt } from './land';
 import { noisePixels } from './noise';
 import { SWELL_WAVES } from '../sim/sea';
 import { CELL } from '../sim/shelter';
@@ -58,6 +58,7 @@ export class View {
 
   private underPool = new Pool(); private lifePool = new Pool();
   private beast = new BeastView();
+  private fire = 0;                            // how much the water looks like a fire island's, eased
   private rope = new Graphics();               // the anchor rope, seen down through the water
   private underRoot = new Container(); private lifeRoot = new Container(); private mirrorPool = new Pool(); private fieldPool = new Pool();
   private colorPool = new Pool(); private surfacePool = new Pool();
@@ -590,10 +591,13 @@ export class View {
     const { along, across } = at;
     this.rainFall = (this.rainFall + (240 + 160 * this.rain) * dt) % 4864;
     this.scenePass.set.uGloom = this.gloom;
-    // Black sand and a dark floor make a fire island's shallows dim and steely; elsewhere the sand is pale
-    const fire = isle.now === 'volcanic';
-    this.scenePass.set.uShoreSand.set(fire ? [0.20, 0.25, 0.28] : [0.83, 0.76, 0.60]);
-    this.scenePass.set.uShallows.set(fire ? [0.55, 0.72, 0.80] : [1, 1, 1]);
+    // Black sand and a dark floor make a fire island's shallows dim and steely; elsewhere the sand is pale. It follows
+    // the archipelago you are in, eased, as only one is ever on screen
+    const b = sim.boat, aim = lookAt(sim.world, Math.floor(b.x / TILE), Math.floor(b.y / TILE)) === 'volcanic' ? 1 : 0;
+    this.fire += (aim - this.fire) * Math.min(1, dt * 0.8);
+    const f = this.fire, mix = (a: number[], c: number[]) => a.map((v, k) => v + (c[k] - v) * f);
+    this.scenePass.set.uShoreSand.set(mix([0.83, 0.76, 0.60], [0.20, 0.25, 0.28]));
+    this.scenePass.set.uShallows.set(mix([1, 1, 1], [0.55, 0.72, 0.80]));
     this.scenePass.set.uLevel = LAND + sim.sea.level(time);
     this.weather.set([this.gloom, this.flash, Math.max(-0.9, Math.min(0.9, wind.x * wind.strength * 0.7)), this.rainFall]);
     u.uStormAt.set([along, across]);
