@@ -132,8 +132,8 @@ test('the spikes sink the ship, and only when one is really in the hull', () => 
       const before = s.sunk;
       s.step({ x: 0, y: 0 }, tune);
       const nearest = s.beast ? Math.min(...Array.from({ length: SPIKES }, (_, k) => { const p = spike(s.beast!, k, s.time, 1); return Math.hypot(p.x - s.boat.x, p.y - s.boat.y); })) : Infinity;
-      if (nearest < 7) expect(s.sunk).toBeGreaterThan(0);
-      if (s.sunk && !before) { lost++; expect(nearest).toBeLessThan(18); }
+      if (nearest < 3.5) expect(s.sunk).toBeGreaterThan(0);          // inside the small ship's hull: half a beam is 4
+      if (s.sunk && !before) { lost++; expect(nearest).toBeLessThan(13); }   // and never from further than half her length
     }
   }
   console.log('ships lost to the spikes:', lost);

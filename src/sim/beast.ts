@@ -8,15 +8,21 @@ import { TILE, World } from './world';
 
 export const SEGMENTS = 32;
 const GAP = 8;                     // distance between segments, in sim pixels
-const CRUISE = 38, CHARGE = 66;    // it speeds up once it has a clear run at you
+const CRUISE = 38, CHARGE = 66;    // near the shelf: cruising, and once it has a clear run at you
+// Out in the open deep, away from any shallows, it swims this much faster again, eased in and out; at night, faster
+// still. Day in open sea it cruises at about 84 (the ship's best, running before a gale, is about 77); at night 106.
+// A charge is a third faster again than its cruise, and never slower than CHARGE.
+const OPEN = 1.2, NIGHT = 0.6, BURST = 1.35;
+const THROUGH = 1.6;               // seconds it holds its course once it reaches you, so it goes straight through
+const LOOK = 56;                   // how far round it feels for shallower water, in sim pixels
 const TIGHTEST = 20;               // smallest circle it can turn in
 const CELL = 16, REACH = 38;       // its map: cell size, and how many cells it sees each way
 const ROOM = [[-27, 0], [27, 0], [0, -27], [0, 44], [-19, -19], [19, -19], [-19, 32], [19, 32]];   // more to the south, where land stands tall
 
-/** Deep enough here, and no land close enough for its barbs to touch. */
+/** Deep enough here: its head and every barb over the shelf or the deep. The shallows by the beaches are out of its reach. */
 export function roomForBeast(world: World, x: number, y: number): boolean {
   const ground = (dx: number, dy: number) => world.ground(Math.floor((x + dx) / TILE), Math.floor((y + dy) / TILE));
-  return ground(0, 0) <= Ground.Shelf && ROOM.every(([dx, dy]) => ground(dx, dy) <= Ground.Shallow);
+  return ground(0, 0) <= Ground.Shelf && ROOM.every(([dx, dy]) => ground(dx, dy) <= Ground.Shelf);
 }
 
 type Point = [number, number];
@@ -29,7 +35,9 @@ export class Beast {
   private trail: Point[] = [];     // where its head has been, newest first
   private route: Point[] = [];
   private speed = CRUISE;
+  private out = 0;                  // how far out in the open deep it is, eased: 0 near the shallows, 1 in open sea
   private mood = 0;                // seconds since it last changed its mind
+  private through = 0;             // seconds left of going straight on, through where you are
   private open = new Map<number, boolean>();
 
   constructor(x: number, y: number, public heading: number) { this.layOut(x, y, heading, 0); }
@@ -44,7 +52,8 @@ export class Beast {
   }
 
   /** Returns false once it has gone, which only ever happens far out of sight. */
-  step(world: World, boatX: number, boatY: number, dt: number): boolean {
+  /** `night` is how dark it is, 0 by day to 1 at night. Returns false once it has gone, which only ever happens far out of sight. */
+  step(world: World, boatX: number, boatY: number, dt: number, night = 0): boolean {
     this.prevX.set(this.x); this.prevY.set(this.y);
     const before = this.age, far = Math.hypot(boatX - this.x[0], boatY - this.y[0]);
     this.age += dt; this.mood += dt;
@@ -53,22 +62,32 @@ export class Beast {
 
     // It has seen enough of you, or it has come as close as the water lets it
     const end = this.route[this.route.length - 1], there = !!end && Math.hypot(end[0] - this.x[0], end[1] - this.y[0]) < 34;
-    if (!this.leaving && (far < 40 || there || this.mood > 45)) { this.leaving = true; this.mood = 0; this.plan(world, boatX, boatY); }
+    if (!this.leaving && (far < 40 || there || this.mood > 45)) { this.leaving = true; this.mood = 0; if (far < 40) this.through = THROUGH; this.plan(world, boatX, boatY); }
     else if (this.leaving && (there || this.mood > 24) && far < 420) { this.leaving = false; this.mood = 0; this.plan(world, boatX, boatY); }
 
     // Head for the furthest point of the route it has a clear line to
     while (this.route.length > 1 && Math.hypot(this.route[0][0] - this.x[0], this.route[0][1] - this.y[0]) < 20) this.route.shift();
     let goal = this.route[0];
     for (let i = Math.min(9, this.route.length - 1); i > 0; i--) if (this.clearLine(world, this.route[i])) { goal = this.route[i]; break; }
-    const want = goal ? Math.atan2(goal[1] - this.y[0], goal[0] - this.x[0]) : this.heading, off = turnTo(this.heading, want);
+    // Close in, with nothing in the way, it aims at you and nothing else; at you, it holds its course and goes straight through
+    const straight = !this.leaving && far < 150 && this.clearLine(world, [boatX, boatY]);
+    if (this.through > 0) this.through -= dt;
+    const want = this.through > 0 ? this.heading : straight ? Math.atan2(boatY - this.y[0], boatX - this.x[0])
+      : goal ? Math.atan2(goal[1] - this.y[0], goal[0] - this.x[0]) : this.heading, off = turnTo(this.heading, want);
 
-    const run = !this.leaving && far < 170 && Math.abs(off) < 0.35 ? CHARGE : CRUISE * (1 - 0.35 * Math.min(1, Math.abs(off) / 1.5));
+    // Open sea: deep water under it and all round it. Near the shelf it swims as it always has.
+    const deepAt = (dx: number, dy: number) => world.ground(Math.floor((this.x[0] + dx) / TILE), Math.floor((this.y[0] + dy) / TILE)) === Ground.Deep;
+    const deep = deepAt(0, 0) && deepAt(LOOK, 0) && deepAt(-LOOK, 0) && deepAt(0, LOOK) && deepAt(0, -LOOK) ? 1 : 0;
+    this.out += (deep - this.out) * Math.min(1, dt * 0.8);
+    const cruise = CRUISE * (1 + this.out * (OPEN + NIGHT * night));
+    const charging = this.through > 0 || (!this.leaving && far < 170 && Math.abs(off) < 0.35);
+    const run = charging ? Math.max(CHARGE, cruise * BURST) : cruise * (1 - 0.35 * Math.min(1, Math.abs(off) / 1.5));
     this.speed += (run - this.speed) * Math.min(1, dt * (run > this.speed ? 1.4 : 3));
     const most = this.speed / TIGHTEST * dt;
     this.heading += Math.max(-most, Math.min(most, off));
 
     // Swim with a slight weave. If that would touch the shore, bend away from it.
-    const weave = Math.sin(this.age * 1.1) * 0.22;
+    const weave = straight || this.through > 0 ? 0 : Math.sin(this.age * 1.1) * 0.22;
     for (let i = 0; i <= 24; i++) {
       const bend = i === 0 ? weave : Math.ceil(i / 2) * 0.13 * (i % 2 === (off > 0 ? 1 : 0) ? 1 : -1) * 2 - 0.13;
       const a = this.heading + bend, go = this.speed * dt * (i > 1 ? 0.75 : 1);

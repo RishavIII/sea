@@ -17,7 +17,7 @@ const HULL = [[0, 0], [12, 0], [8, 2], [8, -2], [3, 2.6], [3, -2.6], [-4, 2.6], 
 export const SINKING = 3.6;
 
 export interface Input { x: number; y: number }            // steering, length 0 or 1
-export interface Tuning { speed: number; glide: number; wind?: number }   // the sliders
+export interface Tuning { speed: number; glide: number; wind?: number; night?: number }   // the sliders; night: 0 day to 1 dark
 export interface Pose { x: number; y: number; a: number }
 
 /** Foam behind the boat, kept in flat arrays. The oldest is overwritten first. */
@@ -71,6 +71,7 @@ export class Sim {
   readonly boat = { x: 0, y: 0, vx: 0, vy: 0, a: 0, sail: 0 };     // sail: how far it is let down, 0 brailed up to 1 full
   sailSet = false;                              // whether the sail is to be let down (Space). You start with it brailed up, so you don't drift ashore
   anchor: Anchor | null = null;
+  private night = 0;                            // how dark it is: the creature is quicker in the dark
   readonly prev: Pose = { x: 0, y: 0, a: 0 };   // last update's pose, for smooth drawing
   readonly wake = new Wake();
   beast: Beast | null = null;
@@ -93,6 +94,7 @@ export class Sim {
     const dt = STEP;
     this.time += dt;
     this.sea.scale = tune.wind ?? 1;
+    this.night = tune.night ?? 0;
     this.savePose();
     if (!this.sunk) { this.sail(input, tune, dt); this.shelter.update(this.boat.x, this.boat.y, this.time); this.rock(dt); }
     else if ((this.sunk += dt) >= SINKING) this.startAgain();
@@ -208,7 +210,7 @@ export class Sim {
     if (!m) return false;
     const c = Math.cos(b.a), s = Math.sin(b.a);
     for (let i = 0; i < SPIKES; i++) {
-      const k = spike(m, i, this.time, 1), dx = k.x - b.x, dy = k.y - b.y, along = (dx * c + dy * s) / 18, across = (dy * c - dx * s) / 7.5;
+      const k = spike(m, i, this.time, 1), dx = k.x - b.x, dy = k.y - b.y, along = (dx * c + dy * s) / 12, across = (dy * c - dx * s) / 4;   // the small ship's hull
       if (along * along + across * across < 1) return true;
     }
     return false;
@@ -230,7 +232,7 @@ export class Sim {
   private swim(dt: number) {
     const b = this.boat;
     if (this.beast) {
-      if (this.beast.step(this.world, b.x, b.y, dt)) return;
+      if (this.beast.step(this.world, b.x, b.y, dt, this.night)) return;
       this.beast = null;
       this.nextBeast = this.time + 14 + this.random() * 14;
     } else if (this.time > this.nextBeast) {

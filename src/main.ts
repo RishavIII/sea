@@ -68,7 +68,7 @@ async function main() {
     const a = sim.anchor, anchorSays = !a ? 'Drop anchor' : a.haul ? 'Hauling up…' : !a.holds ? 'No bottom here' : a.dragging ? 'Anchor dragging!' : 'Weigh anchor';
     if (anchorButton.textContent !== anchorSays) anchorButton.textContent = anchorSays;
     sky(dt);
-    const tune = { speed: +speed.value, glide: +glide.value, wind: +wind.value / 100 };
+    const tune = { speed: +speed.value, glide: +glide.value, wind: +wind.value / 100, night: 1 - +sun.value / 100 };
     let steps = 0;
     for (owed += dt; owed >= STEP; owed -= STEP, steps++) sim.step(input, tune);
 
@@ -88,7 +88,7 @@ async function main() {
       isle: (kind: IsleChoice) => { isle.now = kind; view.reset(sim); },
       run: (n: number, x: number, y: number, darkness: number, beast: boolean, gloom = 0, rain = 0, thunder = 0) => {
         for (let i = 0; i < n; i++) {
-          sim.step({ x, y }, { speed: 72, glide: 4, wind: photoWind });
+          sim.step({ x, y }, { speed: 72, glide: 4, wind: photoWind, night: darkness });
           if (beast && i === 0) sim.beast = new Beast(sim.boat.x - 150, sim.boat.y + 45, 0);
           view.draw(sim, 0, STEP, 1, darkness, gloom, rain, thunder);
         }
