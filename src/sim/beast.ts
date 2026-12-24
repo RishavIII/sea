@@ -9,10 +9,10 @@ import { TILE, World } from './world';
 export const SEGMENTS = 32;
 const GAP = 8;                     // distance between segments, in sim pixels
 const CRUISE = 38, CHARGE = 66;    // near the shelf: cruising, and once it has a clear run at you
-// Out in the open deep, away from any shallows, it swims this much faster again, eased in and out; at night, faster
-// still. Day in open sea it cruises at about 84 (the ship's best, running before a gale, is about 77); at night 106.
-// A charge is a third faster again than its cruise, and never slower than CHARGE.
-const OPEN = 1.2, NIGHT = 0.6, BURST = 1.35;
+// Out in the open deep, away from any shallows, it swims this much faster again, eased in and out; at night, much
+// faster still. In open sea by day it cruises at about 55 (the ship rows at about 30 and runs before a gale at 77);
+// at night at about 106. A charge is a third faster again than its cruise, and never slower than CHARGE.
+const OPEN = 0.45, NIGHT = 1.35, BURST = 1.35;
 const THROUGH = 1.6;               // seconds it holds its course once it reaches you, so it goes straight through
 // At night it hunts. Each of these is how far the dark moves it, from day (0) to full night (1): how many seconds
 // ahead of you it aims, how much tighter it turns, how much further off it locks on and charges, how much longer it
