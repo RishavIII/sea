@@ -65,7 +65,7 @@ void main() {
   h = mix(h, me.r, 0.012) * 0.994;
 
   // Moving hulls push water aside: lift where they were, press where they are
-  h += uPush * (blob(p - uBoat.xy, 4.5) - blob(p - uBoat.zw, 4.5));
+  h += uPush * (blob(p - uBoat.xy, 3.0) - blob(p - uBoat.zw, 3.0));      // sized to the small ship's bow
   if (uHeave != 0.0) h += uHeave * blob(p - uSink.xy, uSink.z);
   float cut = 0.0, calm = 0.0;
   for (int i = 0; i < 12; i++) {
@@ -87,7 +87,7 @@ void main() {
   float g = mix(me.b, glow * 0.25, 0.02) * 0.988;
   // Ripples from the spikes stay clean, so you can see what is under them
   g = max(g, smoothstep(0.022, 0.20, stir) * 0.85 * (1.0 - 0.8 * calm));
-  g = max(g, blob(p - uBoat.zw, 3.4) * clamp(uPush * 4.0, 0.0, 1.0));
+  g = max(g, blob(p - uBoat.zw, 2.3) * clamp(uPush * 4.0, 0.0, 1.0));
   if (uSink.w > 0.0) g = max(g, blob(p - uSink.xy, uSink.z) * uSink.w);
   g = max(g, cut);
   color = vec4(h, me.r, g, 1.0);

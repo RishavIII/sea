@@ -11,8 +11,8 @@ import ship from '../art/ship.json';
 
 const W = 240, H = 250, OX = 120, OY = 130, SIZE = W * H;       // the picture, and where the middle of the ship sits in it
 const OUTLINE = [5, 4, 20], FOAM = [240, 252, 255];
-const MAST = { main: -5, fore: 17 }, STEP = 13;                 // where the masts stand, and how high the fore one snaps
-const TOP = { main: 69 - 2.2, fore: 60 - 2.2 };                 // where the pennants fly from
+const MAST = { main: -1 * 0.6, fore: 0 }, STEP = 13;                  // where the mast stands (the penteconter has one: the fore pieces are empty)
+const TOP = { main: (50 - 2.2) * 0.6, fore: 0 };                // where the streamer flies from (the ship is drawn at 0.6, see tools/ship.mjs)
 const GONE = SINKING - 0.75;                                    // the last of her goes under
 const NONE = -1e9;
 /** Afloat she fits in a smaller frame, so less goes to the graphics card each time her pose changes. */
@@ -152,7 +152,7 @@ export class Wreck {
     if (n) { const f = this.line.size ? 0.3 : 1; this.line.x += (sumX / n - this.line.x) * f; this.line.y += (sumY / n - this.line.y) * f; }
     this.line.size = Math.min(1, n / 420);
     const at = (m: Matrix, x: number, y: number, z: number) => [0, 4, 8].map(r => m[r] * x + m[r + 1] * y + m[r + 2] * z + m[r + 3]);
-    [this.lantern.x, this.lantern.y, this.lantern.z] = at(pose, -37.5, 0, 31);
+    [this.lantern.x, this.lantern.y, this.lantern.z] = at(pose, (-33 + 6) * 0.6, 0, 8.7 * 0.6);
 
     this.ink();
     if (t) this.spray(pose, t); else this.lap();
@@ -172,7 +172,7 @@ export class Wreck {
     return { x, y, wide: 10 + after * 16, foam: Math.max(0, 0.85 - after * 1.6), heave: after < 0.12 ? -0.30 : after < 0.26 ? 0.26 : 0 };
   }
 
-  /** Planks, a barrel and a crate are thrown clear, splash down and float. */
+  /** Planks and amphorae ('barrel' and 'crate', the tall jar and the squat one) are thrown clear, splash down and float. */
   private flotsam(angle: number, t: number) {
     const kinds = ['plank', 'barrel', 'plank', 'crate', 'plank', 'barrel', 'plank'];
     kinds.forEach((kind, i) => {

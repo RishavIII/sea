@@ -8,11 +8,11 @@ type Rgb = readonly [number, number, number];
 /** A light. `reveal`, for a flame, is how far around it you can still see in a storm's black night. */
 export interface Light { x: number; y: number; z: number; radius: number; color: Rgb; flicker: number; reveal?: number; tint?: Rgb; strength?: number }
 export interface Thing { name: string; x: number; y: number; h: number; frames: number; phase: number; wet: boolean }
-export interface Swimmer { kind: 'fish0' | 'fish1' | 'ray' | 'shark'; x: number; y: number; phase: number; reach: number; speed: number }
+export interface Swimmer { kind: 'fish0' | 'fish1' | 'fish2' | 'ray' | 'shark'; x: number; y: number; phase: number; reach: number; speed: number }
 export interface Decor { things: Thing[]; lights: Light[]; swimmers: Swimmer[] }
 
 const FIRE = [1, 0.52, 0.18] as const;
-const SIZE = { fish0: 8, fish1: 8, ray: 24, shark: 28 };
+const SIZE = { fish0: 8, fish1: 8, fish2: 8, ray: 24, shark: 32 };
 export const FRAMES: Record<string, number> = { palm: 7, bush: 3, olive: 3, cypress: 5, scrub: 3, ash: 3 };   // drawings of each plant swaying, made in tools/nature.mjs
 
 /** What grows where the world put a palm or a bush, on each kind of island ('' for nothing). */
@@ -76,7 +76,9 @@ export function decorate(world: World, cx: number, cy: number): Decor {
       for (; s.reach > 14; s.reach *= 0.75) if (clearRoute(world, s, SIZE[kind])) { out.swimmers.push(s); return; }
     };
     if (ground === Ground.Shallow) {
-      if (life < 0.008) for (let n = 0; n < 7; n++) add(r(32) < 0.6 ? 'fish0' : 'fish1', (n * 29 % 50) - 25, (n * 37 % 40) - 20, 46, n * 0.16);
+      // Shoals of salema or seabream; the wrasse goes about alone or in twos
+      if (life < 0.008) { const kind = r(32) < 0.55 ? 'fish0' : 'fish1'; for (let n = 0; n < 7; n++) add(kind, (n * 29 % 50) - 25, (n * 37 % 40) - 20, 46, n * 0.16); }
+      else if (life < 0.011) for (let n = 0; n < 1 + (r(36) > 0.5 ? 1 : 0); n++) add('fish2', n * 14 - 7, n * 9, 38, n * 0.9);
       else if (life > 0.9955) add('ray', 0, 0, 60 + r(33) * 50);
     }
     if (wet && world.elevation(tx, ty) > 0.47 && r(35) > 0.9975) add('shark', 0, 0, 90 + r(33) * 70);

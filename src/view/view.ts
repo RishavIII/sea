@@ -289,7 +289,7 @@ export class View {
     this.show(x, y - r.heave * ART * 1.4, depth, true);
 
     // When her bow drives into a sea it throws spray up and over her, and you feel it
-    const b = sim.boat, c = Math.cos(b.a), sn = Math.sin(b.a), bow = 20;
+    const b = sim.boat, c = Math.cos(b.a), sn = Math.sin(b.a), bow = 12;
     const dig = sim.sea.at(b.x + c * bow, b.y + sn * bow, time)[0] - (r.heave - Math.sin(r.pitch) * bow);
     if (dig > 1.6 && this.dug <= 1.6 && wind.strength > 0.6) {
       const power = Math.min(1, (dig - 1) / 4) * Math.min(1, wind.strength);
@@ -506,7 +506,7 @@ export class View {
       const back = Math.max(0, steps - 1 - n), dx = b.x - p.x, dy = b.y - p.y;
       u.uGrid.set([this.field.width, this.field.height]);
       u.uShift.set([gx - this.gridAt.x, gy - this.gridAt.y]);
-      const bow = 8, cb = Math.cos(b.a) * bow, sb = Math.sin(b.a) * bow;      // the bow does the cutting
+      const bow = 5, cb = Math.cos(b.a) * bow, sb = Math.sin(b.a) * bow;      // the bow does the cutting
       u.uBoat.set([p.x - dx * back + cb - gx, p.y - dy * back + sb - gy, b.x - dx * back + cb - gx, b.y - dy * back + sb - gy]);
       for (let i = 0; i < SPIKES; i++) {
         const now = i * 3, was = this.spikeWas[now + 2] > 0, k = (f: number, axis: number) => {
@@ -516,7 +516,7 @@ export class View {
         this.spikeMove.set([k(n / runs, 0), k(n / runs, 1), k((n + 1) / runs, 0), k((n + 1) / runs, 1)], i * 4);
         this.spikeOut[i * 4] = steps ? this.spikeNow[now + 2] : 0;
       }
-      u.uPush = Math.min(1.4, speed / 72) * 0.62;
+      u.uPush = Math.min(1.4, speed / 72) * 0.45;
       const { x, y, wide, foam, heave } = this.wreck.churn(sim.sunk);                             // a sinking ship makes the sea boil
       u.uSink.set([b.x + x / ART - gx, b.y + y / ART - gy, wide / ART, foam]); u.uHeave = heave;
       if (!sim.sunk && this.slam > 0.05) {                                                       // white water where the bow went in

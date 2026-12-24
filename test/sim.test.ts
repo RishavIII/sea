@@ -113,7 +113,7 @@ test('touching land or a rock sinks the ship at once, and you start again', () =
       const before = s.sunk;
       s.step(wander(i), { speed: 160, glide: 10 });
       let touching = false;
-      for (const along of [17, 0, -15]) if (s.world.isSolid(s.boat.x + Math.cos(s.boat.a) * along, s.boat.y + Math.sin(s.boat.a) * along, s.sea.level(s.time))) touching = true;
+      for (const along of [12, 0, -9]) if (s.world.isSolid(s.boat.x + Math.cos(s.boat.a) * along, s.boat.y + Math.sin(s.boat.a) * along, s.sea.level(s.time))) touching = true;
       if (touching && !s.sunk) throw new Error(`still afloat: seed ${seed} step ${i}`);
       if (s.sunk && !before) lost++;
       if (!s.sunk && before) expect(s.boat).toMatchObject({ ...start, vx: 0, vy: 0 });
@@ -216,7 +216,7 @@ test('fish, rays and sharks never swim under land', () => {
     }
   }
   console.log('sea life:', JSON.stringify(seen), 'in', 1200 * CHUNK * CHUNK, 'tiles');
-  expect(Object.keys(seen).sort()).toEqual(['fish0', 'fish1', 'ray', 'shark']);
+  expect(Object.keys(seen).sort()).toEqual(['fish0', 'fish1', 'fish2', 'ray', 'shark']);
 });
 
 test('wind and swell depend only on the seed and the clock', () => {

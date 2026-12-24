@@ -10,7 +10,7 @@ export const STEP = 1 / 60;     // seconds per update, always the same
 export const LOOK_AHEAD = 0.55; // seconds ahead of the boat that the player looks
 
 /** Points around the ship's hull: along its length, then across. */
-const HULL = [[0, 0], [17, 0], [13, 4], [13, -4], [5, 6], [5, -6], [-5, 6], [-5, -6], [-15, 4], [-15, -4]];
+const HULL = [[0, 0], [12, 0], [8, 2], [8, -2], [3, 2.6], [3, -2.6], [-4, 2.6], [-4, -2.6], [-9, 1.6], [-9, -1.6]];   // the small ship, in sim pixels
 
 /** Seconds it takes to go down. Then you start again. */
 export const SINKING = 3.6;
@@ -46,7 +46,7 @@ export class Wake {
 }
 
 /** Sample points for riding the swell: bow, stern, and either side, in sim pixels. */
-const LENGTH = 16, BEAM = 7;
+const LENGTH = 11, BEAM = 4.5;                 // the small ship, in sim pixels
 /** Each way of moving is a spring with its own period (seconds) and damping. Roll is slow, pitch quicker, heave quickest. */
 const SPRINGS = { heave: [1.6, 0.4], pitch: [2.2, 0.35], roll: [3.2, 0.22] } as const;
 

@@ -167,18 +167,21 @@ export function drawNature(R, OUT) {
   }
 
   // ---------- Sea life, seen from above ----------
-  // Blacktip shark. It faces right, and the four frames sweep its tail.
+  // Blue shark, the Mediterranean's open-water shark: long, slim, indigo on top, a pointed snout, long sickle pectorals.
+  // It faces right, and the four frames sweep its tail.
   for (let f = 0; f < 4; f++) {
-    const a = new Art(64, 40, 32, 20), bend = [0, 1, 0, -1][f];
-    const mid = x => x < 2 ? bend * ((2 - x) / 24) ** 2 * 5 : 0;
-    for (let x = -25; x <= 24; x++) {
-      const t = (x + 25) / 49, w = x > 17 ? 4.6 * Math.sqrt(1 - ((x - 17) / 7.5) ** 2) : 0.7 + 4.2 * Math.sin(Math.min(1, t * 1.15) * Math.PI / 2) ** 1.3;
-      for (let s = -w; s <= w; s += 0.5) a.px(x, mid(x) + s, 'shark', s < -w * 0.45 ? 4.2 : s > w * 0.5 ? 2.2 : Math.abs(s) < 0.8 ? 4.6 : 3.4, 0, s / w * 0.5);
+    const a = new Art(76, 44, 38, 22), bend = [0, 1, 0, -1][f];
+    const mid = x => x < 4 ? bend * ((4 - x) / 26) ** 2 * 6 : 0;
+    for (let x = -28; x <= 30; x++) {
+      const t = (x + 28) / 58, w = x > 16 ? 4.4 * Math.pow(Math.max(0, 1 - (x - 16) / 14.5), 0.6) : 0.7 + 3.7 * Math.sin(Math.min(1, t * 1.3) * Math.PI / 2) ** 1.4;
+      for (let s = -w; s <= w; s += 0.5) a.px(x, mid(x) + s, 'blueshark', s < -w * 0.45 ? 4.4 : s > w * 0.5 ? 2.2 : Math.abs(s) < 0.8 ? 4.8 : 3.4, 0, s / w * 0.5);
     }
-    for (const d of [-1, 1]) for (let k = 0; k < 10; k++) for (let q = 0; q < 6 - k * 0.5; q++) a.px(9 - k * 0.75 - q, d * (4 + k) + mid(5), 'shark', k > 7 ? 0 : d < 0 ? 3.8 : 2.6, 0, 0);
-    for (let q = 0; q < 8; q++) for (let s = -1; s <= 1; s++) if (Math.abs(s) < 2 - q * 0.2) a.px(4 - q, mid(0) + s * 0.6, 'shark', q > 5 ? 0 : 5, 0, 0);
-    for (let k = 0; k < 8; k++) { a.px(-24 - k * 0.9, mid(-25) - k * 1.05 + bend, 'shark', k > 5 ? 0 : 3.6, 0, 0); a.px(-23 - k * 0.9, mid(-25) - k * 1.05 + bend, 'shark', k > 5 ? 0 : 3, 0, 0); if (k < 5) a.px(-24 - k * 0.8, mid(-25) + k + bend, 'shark', 2.4, 0, 0); }
-    a.px(19, -3, 'shark', 0); a.px(19, 3, 'shark', 0);
+    // Long, narrow pectorals swept back like scythes
+    for (const d of [-1, 1]) for (let k = 0; k < 11; k++) for (let q = 0; q < 6 - k * 0.48; q += 0.5) a.px(13 - k * 1.15 - q, d * (3.6 + k * 0.85) + mid(8), 'blueshark', k > 8 ? 1.4 : d < 0 ? 4 : 2.6, 0, 0);
+    // Dorsal fin, seen edge on, and the long upper lobe of the tail
+    for (let q = 0; q < 7; q++) for (let s = -1; s <= 1; s++) if (Math.abs(s) < 2 - q * 0.25) a.px(5 - q, mid(0) + s * 0.6, 'blueshark', q > 4 ? 1 : 5, 0, 0);
+    for (let k = 0; k < 11; k++) { a.px(-28 - k * 0.9, mid(-28) - k * 0.85 + bend * 1.5, 'blueshark', k > 8 ? 1 : 3.8, 0, 0); a.px(-27 - k * 0.9, mid(-28) - k * 0.85 + bend * 1.5, 'blueshark', k > 8 ? 1 : 3, 0, 0); if (k < 5) a.px(-28 - k * 0.8, mid(-28) + k * 0.9 + bend * 1.5, 'blueshark', 2.4, 0, 0); }
+    a.px(24, -2, 'blueshark', 0); a.px(24, 2, 'blueshark', 0);
     a.save('shark_' + f, false);
   }
   // Stingray. The frames curl its wing tips.
@@ -195,12 +198,15 @@ export function drawNature(R, OUT) {
     for (const d of [-1, 1]) { a.px(8, d * 4, 'ray', 6); a.px(9, d * 4, 'ray', 0); a.px(8, d * 5, 'ray', 5); }
     a.save('ray_' + f, false);
   }
-  // Butterflyfish (white, black bars, yellow face) and silver striped sergeants
+  // Three fish of the Greek shallows, side on, facing right:
+  // salema (silver, gold stripes, grazing the seagrass in shoals), two-banded seabream (silver, a black band at the
+  // nape and one at the tail), and the ornate wrasse (green, with a red and blue band behind the head)
   const FISH = [
-    ['....kkk.....', '..wwkkwwkyy.', 'w.wwwkkwwkyyy', 'wwwwwkkwwkykyy', 'wwwwwkkwwkyyyo', 'w.wwwkkwwkyyy', '..sskkwwkyy.', '....kkk.....'],
-    ['....ssss....', '.sgsskssks..', 's.sgwkwwkwws.', 'sswgwkwwkwwks', 'sswgwkwwkwwws', 's.sgskwwkws..', '..ssskssk...', '....ss......'],
+    ['....ssss.....', '..syyyyyys...', 's.swwwwwwwss.', 'ssyyyyyyyykys', 'sswwwwwwwwwss', 's.syyyyyyyss.', '..ssssssss...', '....sss......'],
+    ['.....ssss....', '...sswwwwk...', 'y.kswwwwwkss.', 'yykwwwwwwkwks', 'yykwwwwwwkwws', 'y.kswwwwwkss.', '...sswwwwk...', '.....ssss....'],
+    ['...GGGGGG....', 'G.GGGGGGrbGG.', 'GGGGGGGGrbGkG', 'GGhhhhhhrbhhG', 'G.hhhhhhrbhh.', '...hhhhhh....'],
   ];
-  const INK = { k: ['shark', 0], w: ['cloth', 6], s: ['cloth', 4], y: ['gold', 3], o: ['gold', 2], g: ['shark', 3] };
+  const INK = { k: ['shark', 0], w: ['cloth', 6], s: ['cloth', 4], y: ['gold', 3], o: ['gold', 2], g: ['shark', 3], G: ['frond', 2], h: ['frond', 4], r: ['red', 4], b: ['azure', 5] };
   FISH.forEach((rows, v) => { for (const side of ['r', 'l']) {
     const a = new Art(18, 12, 9, 6);
     rows.forEach((row, j) => [...row].forEach((c, i) => { if (INK[c]) a.px((side === 'r' ? i : 13 - i) - 7, j - 4, ...INK[c]); }));
