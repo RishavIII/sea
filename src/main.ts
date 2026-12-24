@@ -19,12 +19,17 @@ async function main() {
   $('newSea').addEventListener('click', () => {
     sim = new Sim(Math.floor(Math.random() * 1e6));
     view.reset(sim);
+    setSail(false);
     canvas.focus();
   });
   // Hand the keyboard back to the boat after dragging a slider
   for (const s of [speed, glide, zoom, wind, sun, gloom, rain, thunder]) s.addEventListener('pointerup', () => canvas.focus());
 
   zoom.addEventListener('input', () => view.setZoom(+zoom.value));
+  // Space, or the Sail button, lets the sail down or brails it up
+  const sailButton = $<HTMLButtonElement>('sail'), setSail = (up: boolean) => { sim.sailSet = up; sailButton.textContent = up ? 'Take in sail' : 'Let down sail'; sailButton.setAttribute('aria-pressed', String(!up)); };
+  addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLButtonElement)) { e.preventDefault(); setSail(!sim.sailSet); } });
+  sailButton.addEventListener('click', () => { setSail(!sim.sailSet); canvas.focus(); });
   // Which kind of island to draw: for now the whole world wears one look, to compare them
   const isleSelect = $<HTMLSelectElement>('isle');
   isle.now = isleSelect.value as Isle;
@@ -36,6 +41,7 @@ async function main() {
 
     // The rules always run 60 times a second, whatever the screen's refresh rate
     const input = controls.read(view.boatOnScreen.x, view.boatOnScreen.y);
+    if ((sailButton.getAttribute('aria-pressed') === 'true') === sim.sailSet) setSail(sim.sailSet);   // after a wreck you start with it brailed up
     const tune = { speed: +speed.value, glide: +glide.value, wind: +wind.value / 100 };
     let steps = 0;
     for (owed += dt; owed >= STEP; owed -= STEP, steps++) sim.step(input, tune);
@@ -51,6 +57,7 @@ async function main() {
     Object.assign(window, { photo: {
       go: (seed: number, x: number, y: number) => { sim = new Sim(seed); if (x !== -1) { sim.boat.x = x; sim.boat.y = y; } view.reset(sim); },
       wind: (w: number) => { photoWind = w; },
+      sail: (up: boolean) => { sim.sailSet = up; },
       isle: (kind: Isle) => { isle.now = kind; view.reset(sim); },
       run: (n: number, x: number, y: number, darkness: number, beast: boolean, gloom = 0, rain = 0, thunder = 0) => {
         for (let i = 0; i < n; i++) {

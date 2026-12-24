@@ -47,6 +47,10 @@ export class Wake {
 
 /** Sample points for riding the swell: bow, stern, and either side, in sim pixels. */
 const LENGTH = 11, BEAM = 4.5;                 // the small ship, in sim pixels
+// How she moves. ROWING: the crew's own speed, as a share of the Speed slider. WIND_PUSH: sim pixels a second the wind
+// adds at strength 1 with the sail full (at the default Speed). WINDAGE: what the hull and the brailed-up sail still
+// catch. SAIL_TIME: seconds to let the sail down or brail it up.
+const ROWING = 0.45, WIND_PUSH = 42, WINDAGE = 0.15, SAIL_TIME = 1.2;
 /** Each way of moving is a spring with its own period (seconds) and damping. Roll is slow, pitch quicker, heave quickest. */
 const SPRINGS = { heave: [1.6, 0.4], pitch: [2.2, 0.35], roll: [3.2, 0.22] } as const;
 
@@ -58,7 +62,8 @@ export class Sim {
   private kept = new Float64Array(SWELL_WAVES);
   /** How the ship sits on the swell. Pitch is bow down, roll is her right side down, both in radians; heave is up, in sim pixels. */
   readonly ride = { heave: 0, pitch: 0, roll: 0, vHeave: 0, vPitch: 0, vRoll: 0 };
-  readonly boat = { x: 0, y: 0, vx: 0, vy: 0, a: 0 };
+  readonly boat = { x: 0, y: 0, vx: 0, vy: 0, a: 0, sail: 0 };     // sail: how far it is let down, 0 brailed up to 1 full
+  sailSet = false;                              // whether the sail is to be let down (Space). You start with it brailed up, so you don't drift ashore
   readonly prev: Pose = { x: 0, y: 0, a: 0 };   // last update's pose, for smooth drawing
   readonly wake = new Wake();
   beast: Beast | null = null;
@@ -92,18 +97,25 @@ export class Sim {
     }
   }
 
-  // Velocity eases toward where you're steering
+  // Two things move her: the crew's own steady way, wherever you steer, and the wind, which shoves her along with it
+  // whichever way she is going, by as much sail as is let down. Velocity eases toward the sum of the two.
   private sail(input: Input, tune: Tuning, dt: number) {
-    const b = this.boat;
+    const b = this.boat, scale = tune.speed / 72;
+    b.sail += Math.max(-dt / SAIL_TIME, Math.min(dt / SAIL_TIME, (this.sailSet ? 1 : 0) - b.sail));
+    // The steady wind does the pushing; gusts only heel her (and so she sails the same anywhere in the world)
+    const wind = this.sea.wind(this.time);
+    const shove = WIND_PUSH * scale * wind.strength * (WINDAGE + (1 - WINDAGE) * b.sail);
+    const own = ROWING * tune.speed;
     const f = 1 - Math.exp(-4 / (1 + tune.glide * 0.6) * dt);
-    b.vx += (input.x * tune.speed - b.vx) * f;
-    b.vy += (input.y * tune.speed - b.vy) * f;
+    b.vx += (input.x * own + wind.x * shove - b.vx) * f;
+    b.vy += (input.y * own + wind.y * shove - b.vy) * f;
 
     b.x += b.vx * dt; b.y += b.vy * dt;
     this.sailed += Math.hypot(b.x - this.prev.x, b.y - this.prev.y) / TILE;
 
-    const v = Math.hypot(b.vx, b.vy);
-    if (v > 4) b.a += angleBetween(b.a, Math.atan2(b.vy, b.vx)) * (1 - Math.exp(-3.5 * dt));      // a ship comes round slower than a rowing boat
+    // She points where you steer, even when the wind is carrying her another way; left alone, she drifts round with it
+    const v = Math.hypot(b.vx, b.vy), steering = input.x !== 0 || input.y !== 0;
+    if (steering || v > 4) b.a += angleBetween(b.a, steering ? Math.atan2(input.y, input.x) : Math.atan2(b.vy, b.vx)) * (1 - Math.exp(-(steering ? 3 : 1.2) * dt));
     if (v > 12 && this.random() < v * dt * 0.5) {
       const c = Math.cos(b.a), s = Math.sin(b.a);
       for (const side of [-1, 1])
@@ -123,7 +135,7 @@ export class Sim {
       heave: (bow + stern + right + left + mid * 2) / 6,
       // Both made bigger than life, so you can see them at this size
       pitch: Math.max(-0.28, Math.min(0.28, -Math.atan((bow - stern) / (2 * LENGTH)) * 1.5)),      // the surface rises ahead, so her bow lifts
-      roll: Math.max(-0.34, Math.min(0.34, -Math.atan((right - left) / (2 * BEAM)) * 2.2 + across * Math.min(1.2, wind.strength * wind.strength + gust * 0.5) * 0.16)),
+      roll: Math.max(-0.34, Math.min(0.34, -Math.atan((right - left) / (2 * BEAM)) * 2.2 + across * Math.min(1.2, wind.strength * wind.strength + gust * 0.5) * 0.16 * (0.2 + 0.8 * this.boat.sail))),
     };
     for (const key of ['heave', 'pitch', 'roll'] as const) {
       const [period, damping] = SPRINGS[key], w = Math.PI * 2 / period, v = ('v' + key[0].toUpperCase() + key.slice(1)) as 'vHeave' | 'vPitch' | 'vRoll';
@@ -155,7 +167,8 @@ export class Sim {
 
   /** Back to where you set out, in the same sea. */
   private startAgain() {
-    Object.assign(this.boat, { x: this.openWater() * TILE, y: 0, vx: 0, vy: 0, a: 0 });
+    Object.assign(this.boat, { x: this.openWater() * TILE, y: 0, vx: 0, vy: 0, a: 0, sail: 0 });
+    this.sailSet = false;
     this.savePose();
     this.sunk = this.sailed = 0;
     for (const key of Object.keys(this.ride) as (keyof Sim['ride'])[]) this.ride[key] = 0;

@@ -13,6 +13,9 @@ const W = 240, H = 250, OX = 120, OY = 130, SIZE = W * H;       // the picture, 
 const OUTLINE = [5, 4, 20], FOAM = [240, 252, 255];
 const MAST = { main: -1 * 0.6, fore: 0 }, STEP = 13;                  // where the mast stands (the penteconter has one: the fore pieces are empty)
 const TOP = { main: (50 - 2.2) * 0.6, fore: 0 };                // where the streamer flies from (the ship is drawn at 0.6, see tools/ship.mjs)
+/** The sail brailed up toward the yard: let down all the way (1) it hangs full; brailed up (0) it is a bundle under the yard. */
+const YARD = (44 + 0.7) * 0.6;
+const furl = (sail: number): Matrix => chain(move(0, 0, YARD), squash(0.1 + 0.9 * sail), move(0, 0, -YARD));
 const GONE = SINKING - 0.75;                                    // the last of her goes under
 const NONE = -1e9;
 /** Afloat she fits in a smaller frame, so less goes to the graphics card each time her pose changes. */
@@ -27,6 +30,7 @@ const times = (a: Matrix, b: Matrix): Matrix => {
 const move = (x: number, y: number, z: number): Matrix => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
 const yaw = (a: number): Matrix => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0]; };
 const pitch = (a: number): Matrix => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0]; };    // bow down
+const squash = (s: number): Matrix => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, s, 0];
 const roll = (a: number): Matrix => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0]; };     // toward +y
 const chain = (...m: Matrix[]) => m.reduce(times);
 const ease = (t: number, a: number, b: number) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
@@ -86,16 +90,16 @@ export class Wreck {
    * the yards round; `flag` is where the pennants point, against her heading. Only draws when what
    * you would see has changed, and says whether it did.
    */
-  afloat(angle: number, down: number, over: number, brace: number, flag: number): boolean {
+  afloat(angle: number, down: number, over: number, brace: number, flag: number, sail = 1): boolean {
     const q = (v: number, step: number) => Math.round(v / step) * step;
-    angle = q(angle, Math.PI / 48); down = q(down, 0.021); over = q(over, 0.026); brace = q(brace, 0.05); flag = q(flag, 0.12);
-    const key = [angle, down, over, brace, flag].join();
+    angle = q(angle, Math.PI / 48); down = q(down, 0.021); over = q(over, 0.026); brace = q(brace, 0.05); flag = q(flag, 0.12); sail = q(sail, 0.1);
+    const key = [angle, down, over, brace, flag, sail].join();
     if (key === this.drawn) return false;
     this.drawn = key;
     this.begin();
     const pose = chain(yaw(angle), pitch(down), roll(over)), sails = yaw(brace), streaming = yaw(flag);
     this.queue('hull', pose, true); this.queue('main', pose); this.queue('fore', pose);
-    this.queue('mainSails', chain(pose, move(MAST.main, 0, 0), sails));
+    this.queue('mainSails', chain(pose, move(MAST.main, 0, 0), sails, furl(sail)));
     this.queue('foreSails', chain(pose, move(MAST.fore, 0, 0), sails));
     this.queue('mainFlag', chain(pose, move(MAST.main, 0, TOP.main), streaming));
     this.queue('foreFlag', chain(pose, move(MAST.fore, 0, TOP.fore), streaming));

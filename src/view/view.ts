@@ -285,7 +285,7 @@ export class View {
     const ease = 1 - Math.exp(-dt / 1.2);
     this.brace += (brace - this.brace) * ease;
     this.flag += angleBetween(this.flag, rel) * Math.min(1, ease * 3);
-    wreck.afloat(angle, r.pitch, r.roll, this.brace, this.flag);
+    wreck.afloat(angle, r.pitch, r.roll, this.brace, this.flag, sim.boat.sail);
     this.show(x, y - r.heave * ART * 1.4, depth, true);
 
     // When her bow drives into a sea it throws spray up and over her, and you feel it
