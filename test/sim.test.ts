@@ -3,7 +3,7 @@ import { FRAMES } from '../src/view/decor';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { Sim } from '../src/sim/sim';
-import { SEGMENTS, spike, SPIKES } from '../src/sim/beast';
+import { Beast, SEGMENTS, spike, SPIKES } from '../src/sim/beast';
 import { Ground, objectId, OBJECTS } from '../src/sim/tiles';
 import { CHUNK, TILE, World } from '../src/sim/world';
 import { decorate, route } from '../src/view/decor';
@@ -314,4 +314,35 @@ test('every archipelago is one of the three kinds, about 60 / 30 / 10, and you s
   expect(seen[0] / all).toBeGreaterThan(0.45); expect(seen[1] / all).toBeGreaterThan(0.18); expect(seen[2] / all).toBeGreaterThan(0.03);
   expect(seen[2] / all).toBeLessThan(0.2);
   expect(w.kind(20, 0)).toBe(0);
+});
+
+test('in open water the creature runs a fleeing ship down, and at night it is quicker and never misses', () => {
+  const base = new Sim(77);
+  let ox = 0, oy = 0;
+  outer: for (let r = 10; r < 900; r += 3) for (let k = 0; k < 64; k++) {
+    const tx = Math.round(Math.cos(k / 64 * 6.283) * r), ty = Math.round(Math.sin(k / 64 * 6.283) * r);
+    let all = true;
+    for (let j = -70; j <= 70 && all; j += 2) for (let i = -70; i <= 70; i += 2) if (base.world.ground(tx + i, ty + j) !== Ground.Deep) { all = false; break; }
+    if (all) { ox = (tx + 0.5) * TILE; oy = (ty + 0.5) * TILE; break outer; }
+  }
+  /** Ships fleeing straight away from it, from eight directions: how many it catches, and how long it takes on average. */
+  const hunt = (night: number) => {
+    let caught = 0, time = 0;
+    for (let trial = 0; trial < 8; trial++) {
+      const s = new Sim(77), a = trial / 8 * 6.283;
+      s.world.isSolid = () => false; (s as unknown as { nextBeast: number }).nextBeast = 1e9;
+      s.boat.x = ox; s.boat.y = oy;
+      s.beast = new Beast(ox - Math.cos(a) * 260, oy - Math.sin(a) * 260, a);
+      for (let i = 0; i < 60 * 30 && !s.sunk && s.beast; i++) {
+        const m = s.beast, dx = s.boat.x - m.x[0], dy = s.boat.y - m.y[0], d = Math.hypot(dx, dy);
+        s.step({ x: dx / d, y: dy / d }, { speed: 72, glide: 4, wind: 0.01, night });
+        if (s.sunk) { caught++; time += i / 60; }
+      }
+    }
+    return { caught, time: time / Math.max(1, caught) };
+  };
+  const day = hunt(0), night = hunt(1);
+  expect(day.caught).toBeGreaterThanOrEqual(6);
+  expect(night.caught).toBe(8);
+  expect(night.time).toBeLessThan(day.time);
 });

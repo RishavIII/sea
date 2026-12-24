@@ -232,9 +232,9 @@ export class Sim {
   private swim(dt: number) {
     const b = this.boat;
     if (this.beast) {
-      if (this.beast.step(this.world, b.x, b.y, dt, this.night)) return;
+      if (this.beast.step(this.world, b.x, b.y, dt, this.night, b.vx, b.vy)) return;
       this.beast = null;
-      this.nextBeast = this.time + 14 + this.random() * 14;
+      this.nextBeast = this.time + (14 + this.random() * 14) * (1 - 0.5 * this.night);   // after dark the next one comes sooner
     } else if (this.time > this.nextBeast) {
       this.nextBeast = this.time + 2;                 // if there is no room anywhere, try again soon
       for (let tries = 0; tries < 8 && !this.beast; tries++) {

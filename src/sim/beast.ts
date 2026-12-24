@@ -14,6 +14,10 @@ const CRUISE = 38, CHARGE = 66;    // near the shelf: cruising, and once it has 
 // A charge is a third faster again than its cruise, and never slower than CHARGE.
 const OPEN = 1.2, NIGHT = 0.6, BURST = 1.35;
 const THROUGH = 1.6;               // seconds it holds its course once it reaches you, so it goes straight through
+// At night it hunts. Each of these is how far the dark moves it, from day (0) to full night (1): how many seconds
+// ahead of you it aims, how much tighter it turns, how much further off it locks on and charges, how much longer it
+// keeps after you, and how much sooner it comes round again.
+const LEAD = 1.4, NIGHT_TURN = 0.4, NIGHT_REACH = 0.8, NIGHT_PATIENCE = 1.0, NIGHT_RETURN = 0.6;
 const LOOK = 56;                   // how far round it feels for shallower water, in sim pixels
 const TIGHTEST = 20;               // smallest circle it can turn in
 const CELL = 16, REACH = 38;       // its map: cell size, and how many cells it sees each way
@@ -53,26 +57,32 @@ export class Beast {
 
   /** Returns false once it has gone, which only ever happens far out of sight. */
   /** `night` is how dark it is, 0 by day to 1 at night. Returns false once it has gone, which only ever happens far out of sight. */
-  step(world: World, boatX: number, boatY: number, dt: number, night = 0): boolean {
+  step(world: World, boatX: number, boatY: number, dt: number, night = 0, boatVx = 0, boatVy = 0): boolean {
     this.prevX.set(this.x); this.prevY.set(this.y);
     const before = this.age, far = Math.hypot(boatX - this.x[0], boatY - this.y[0]);
+    // In the dark it aims for where you will be when it gets there, not where you are
+    const ahead = night * Math.min(LEAD, far / Math.max(40, this.speed));
+    const aimX = boatX + boatVx * ahead, aimY = boatY + boatVy * ahead;
+    const reach = 1 + NIGHT_REACH * night;
     this.age += dt; this.mood += dt;
     if (this.leaving && far > 560) return false;
-    if (before === 0 || Math.floor(this.age) !== Math.floor(before)) this.plan(world, boatX, boatY);
+    if (before === 0 || Math.floor(this.age) !== Math.floor(before)) this.plan(world, aimX, aimY);
 
     // It has seen enough of you, or it has come as close as the water lets it
-    const end = this.route[this.route.length - 1], there = !!end && Math.hypot(end[0] - this.x[0], end[1] - this.y[0]) < 34;
-    if (!this.leaving && (far < 40 || there || this.mood > 45)) { this.leaving = true; this.mood = 0; if (far < 40) this.through = THROUGH; this.plan(world, boatX, boatY); }
-    else if (this.leaving && (there || this.mood > 24) && far < 420) { this.leaving = false; this.mood = 0; this.plan(world, boatX, boatY); }
+    // ("As close as the water lets it" only counts when you really are out of reach, in the shallows, not when it is
+    // closing on you in open water and its route has simply run out)
+    const end = this.route[this.route.length - 1], there = !!end && far > 90 && Math.hypot(end[0] - this.x[0], end[1] - this.y[0]) < 34;
+    if (!this.leaving && (far < 40 || there || this.mood > 45 * (1 + NIGHT_PATIENCE * night))) { this.leaving = true; this.mood = 0; if (far < 40) this.through = THROUGH; this.plan(world, aimX, aimY); }
+    else if (this.leaving && (there || this.mood > 24 * (1 - NIGHT_RETURN * night)) && far < 420 * reach) { this.leaving = false; this.mood = 0; this.plan(world, aimX, aimY); }
 
     // Head for the furthest point of the route it has a clear line to
     while (this.route.length > 1 && Math.hypot(this.route[0][0] - this.x[0], this.route[0][1] - this.y[0]) < 20) this.route.shift();
     let goal = this.route[0];
     for (let i = Math.min(9, this.route.length - 1); i > 0; i--) if (this.clearLine(world, this.route[i])) { goal = this.route[i]; break; }
     // Close in, with nothing in the way, it aims at you and nothing else; at you, it holds its course and goes straight through
-    const straight = !this.leaving && far < 150 && this.clearLine(world, [boatX, boatY]);
+    const straight = !this.leaving && far < 150 * reach && this.clearLine(world, [aimX, aimY]);
     if (this.through > 0) this.through -= dt;
-    const want = this.through > 0 ? this.heading : straight ? Math.atan2(boatY - this.y[0], boatX - this.x[0])
+    const want = this.through > 0 ? this.heading : straight ? Math.atan2(aimY - this.y[0], aimX - this.x[0])
       : goal ? Math.atan2(goal[1] - this.y[0], goal[0] - this.x[0]) : this.heading, off = turnTo(this.heading, want);
 
     // Open sea: deep water under it and all round it. Near the shelf it swims as it always has.
@@ -80,10 +90,10 @@ export class Beast {
     const deep = deepAt(0, 0) && deepAt(LOOK, 0) && deepAt(-LOOK, 0) && deepAt(0, LOOK) && deepAt(0, -LOOK) ? 1 : 0;
     this.out += (deep - this.out) * Math.min(1, dt * 0.8);
     const cruise = CRUISE * (1 + this.out * (OPEN + NIGHT * night));
-    const charging = this.through > 0 || (!this.leaving && far < 170 && Math.abs(off) < 0.35);
+    const charging = this.through > 0 || (!this.leaving && far < 170 * reach && Math.abs(off) < 0.35);
     const run = charging ? Math.max(CHARGE, cruise * BURST) : cruise * (1 - 0.35 * Math.min(1, Math.abs(off) / 1.5));
     this.speed += (run - this.speed) * Math.min(1, dt * (run > this.speed ? 1.4 : 3));
-    const most = this.speed / TIGHTEST * dt;
+    const most = this.speed / (TIGHTEST * (1 - NIGHT_TURN * night)) * dt;
     this.heading += Math.max(-most, Math.min(most, off));
 
     // Swim with a slight weave. If that would touch the shore, bend away from it.
